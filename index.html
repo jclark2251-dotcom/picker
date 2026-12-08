@@ -89,8 +89,10 @@ details{margin:26px 0}summary{color:var(--mu);font-size:14px}
 <section id="s2" hidden>
   <div class="card"><b id="gname"></b><div class="mu">Players ESPN lists as Out are pre-selected in red. Dashed ones are questionable or day-to-day: tap to treat them as out. Recheck closer to tip-off.</div></div>
   <div id="teams"></div>
-  <h2>Minimum games with those players out</h2>
+  <h2>Flag when fewer games with those players out</h2>
   <div class="seg" id="seg"></div>
+  <h2>Minimum minutes per game</h2>
+  <div class="seg" id="seg2"></div>
   <button class="big" onclick="analyse()">Find legs</button>
   <div id="prog" class="mu" style="text-align:center"></div>
 </section>
@@ -121,7 +123,7 @@ const log=m=>$('log').textContent+=m+'\n';
 const toast=m=>{log(m);const t=$('toast');t.textContent=m;t.style.display='block';setTimeout(()=>t.style.display='none',6000)};
 const J=async u=>{const r=await fetch(u);if(!r.ok)throw new Error(r.status+' '+u);return r.json()};
 const RANGES={PTS:[10,25],AST:[2,8],REB:[2,8],'3PM':[1,3]};
-let stage=1,teams=[],out=new Set(),cands=[],stat='PTS',minWo=3;
+let stage=1,teams=[],out=new Set(),cands=[],stat='PTS',minWo=3,minMin=0,dg={n:0,short:0,mins:0};
 
 function go(n){stage=n;['s1','s2','s3','s4'].forEach((id,i)=>$(id).hidden=i+1!==n);$('back').hidden=n===1;$('bar').style.display=n===3?'flex':'none';scrollTo(0,0)}
 const AU='Australia/Sydney';
@@ -166,6 +168,7 @@ async function pickGame(t,name,eid,start){curGame={name,eid,start};
 
 function drawPlayers(){
   $('teams').innerHTML=teams.map(tm=>`<h2>${tm.abbr}</h2><div class="chips">${tm.players.map(p=>`<button class="chip ${out.has(p.id)?'out':p.st?'maybe':''}" onclick="tog('${p.id}',this)">${p.name}${p.st&&!/out/i.test(p.st)?' · '+p.st:''}</button>`).join('')}</div>`).join('');
+  $('seg2').innerHTML=[0,10,15,20].map(n=>`<button class="${n===minMin?'on':''}" onclick="minMin=${n};drawPlayers()">${n||'Any'}</button>`).join('');
   $('seg').innerHTML=[2,3,4,5].map(n=>`<button class="${n===minWo?'on':''}" onclick="minWo=${n};drawPlayers()">${n}</button>`).join('');
 }
 function tog(id,el){out.has(id)?out.delete(id):out.add(id);el.classList.toggle('out')}
@@ -181,7 +184,7 @@ function parse(j){
 async function pool(items,fn,n=6){let i=0;await Promise.all(Array.from({length:n},async()=>{while(i<items.length)await fn(items[i++])}))}
 
 async function analyse(){
-  cands=[];const total=teams.reduce((a,t)=>a+t.players.length,0);let done=0;
+  cands=[];dg={n:0,short:0,mins:0};const total=teams.reduce((a,t)=>a+t.players.length,0);let done=0;
   $('prog').innerHTML='<span class="spin"></span>Checking last 5 games… 0/'+total;
   for(const tm of teams){
     const logs={};
@@ -192,14 +195,16 @@ async function analyse(){
     if(missing)toast(tm.abbr+': an out player\'s log failed, so with-out split was skipped');
     tm.players.filter(p=>!out.has(p.id)&&logs[p.id]).forEach(p=>{
       const lg=logs[p.id],n5=lg.slice(0,5);
-      if(n5.length<5||n5.reduce((a,g)=>a+g.MIN,0)/5<15)return;
+      dg.n++;
+      if(n5.length<5){dg.short++;return}
+      if(n5.reduce((a,g)=>a+g.MIN,0)/5<minMin){dg.mins++;return}
       const useWo=absent.length&&!missing;
       const wo=useWo?lg.filter(g=>absent.every(o=>!played[o].has(g.id))).slice(0,5):n5;
-      if(useWo&&wo.length<minWo)return;
+      const small=useWo&&wo.length<minWo;
       for(const s in RANGES){
         const lines=[];
         for(let t=RANGES[s][0];t<=RANGES[s][1];t++)if(n5.every(g=>g[s]>=t)&&wo.every(g=>g[s]>=t))lines.push(t);
-        if(lines.length)cands.push({pid:p.id,name:p.name,team:tm.abbr,stat:s,lines,sel:lines[lines.length-1],n:n5.map(g=>g[s]),w:wo.map(g=>g[s]),woOn:useWo,odds:0});
+        if(lines.length)cands.push({pid:p.id,name:p.name,team:tm.abbr,stat:s,lines,sel:lines[lines.length-1],n:n5.map(g=>g[s]),w:wo.map(g=>g[s]),woOn:useWo,small,odds:0});
       }
     });
   }
@@ -215,44 +220,48 @@ function drawLegs(){
     <div class="row"><b>${c.name}</b><span class="tag">${c.team}</span></div>
     <div class="lines">${c.lines.map(l=>`<button class="${l===c.sel?'on':''}" onclick="cands[${i}].sel=${l};if(cands[${i}].prices)cands[${i}].odds=cands[${i}].prices[${l}]||0;drawLegs()">${l}+</button>`).join('')}</div>
     <div class="nums">Last 5 ${c.n.map(v=>`<i>${v}</i>`).join('')}</div>
-    ${c.woOn?`<div class="nums">Out (${c.w.length}) ${c.w.map(v=>`<i>${v}</i>`).join('')}</div>`:''}
-    <input class="odds" type="number" inputmode="decimal" step="0.01" placeholder="Sportsbet odds" value="${c.odds||''}" oninput="cands[${i}].odds=+this.value;cnt()" onchange="drawLegs()"></div>`}).join(''):'<div class="card mu">Nothing here hit every game. Try another tab, or go back and lower the minimum with-out games.</div>';
+    ${c.woOn?`<div class="nums">Out (${c.w.length}) ${c.w.map(v=>`<i>${v}</i>`).join('')}${c.small?` <span class="tag">${c.w.length?'small sample':'no games with them out'}</span>`:''}</div>`:''}
+    <input class="odds" type="number" inputmode="decimal" step="0.01" placeholder="Sportsbet odds" value="${c.odds||''}" oninput="cands[${i}].odds=+this.value;cnt()" onchange="drawLegs()"></div>`}).join(''):emptyMsg();
   cnt();center();
 }
 function center(){document.querySelectorAll('.leg .lines').forEach(r=>{const b=r.querySelector('button.on');if(b)r.scrollLeft=b.offsetLeft-r.clientWidth/2+b.offsetWidth/2})}
 const cnt=()=>$('cnt').textContent=cands.filter(c=>c.odds>=1.2).length+' priced';
 const marg=c=>Math.min(...c.n,...c.w)/c.sel;
 
-function make(pool){
+function emptyMsg(){
+  if(cands.length)return '<div class="card mu">Nothing in this tab. Try another tab.</div>';
+  return `<div class="card mu"><b>No legs hit every game.</b><br>${dg.n} players checked.${dg.short?` ${dg.short} skipped for having fewer than 5 games.`:''}${dg.mins?` ${dg.mins} skipped for averaging under ${minMin} minutes.`:''}<br>Ranges checked: PTS 10-25, AST 2-8, REB 2-8, 3PM 1-3. Each game has to clear the line, both normally and with your out players missing. Try un-ticking a player from the out list, since more out players means fewer matching games.</div>`;
+}
+function make(pool,relax){
   const s=[],used=new Set();let p=1;
-  for(const c of pool){if(s.length==4)break;if(used.has(c.name))continue;s.push(c);used.add(c.name);p*=c.odds;if(s.length>=3&&p>=2.5)break}
+  for(const c of pool){if(s.length==4)break;if(!relax&&used.has(c.name))continue;s.push(c);used.add(c.name);p*=c.odds;if(s.length>=3&&p>=2.5)break}
   while(p<2.5&&s.length){
     const lo=s.reduce((a,b)=>a.odds<b.odds?a:b);
-    const rest=pool.filter(c=>!s.includes(c)&&!s.some(x=>x!==lo&&x.name===c.name));
+    const rest=pool.filter(c=>!s.includes(c)&&(relax||!s.some(x=>x!==lo&&x.name===c.name)));
     if(!rest.length)break;
     const hi=rest.reduce((a,b)=>a.odds>b.odds?a:b);
     if(hi.odds<=lo.odds)break;
     s[s.indexOf(lo)]=hi;p=s.reduce((a,c)=>a*c.odds,1);
   }
-  return s.length>=3?{legs:s,total:p}:null;
+  return s.length>=3?{legs:s,total:p,same:new Set(s.map(c=>c.name)).size<s.length}:null;
 }
 function build(){
   const n=+$('nm').value||1;
-  let pool=cands.filter(c=>c.odds>=1.2).sort((a,b)=>marg(b)-marg(a));
+  let pool=cands.filter(c=>c.odds>=1.2).sort((a,b)=>(!!a.small-!!b.small)||marg(b)-marg(a));
   const multis=[];
   while(multis.length<n){
-    const m=make(pool);if(!m)break;
+    const m=make(pool,false)||make(pool,true);if(!m)break;
     multis.push(m);pool=pool.filter(c=>!m.legs.includes(c));
   }
   lastSlip=multis;
   let h='<h2 style="margin-top:0">'+(multis.length>1?multis.length+' multis':'Suggested slip')+'</h2>';
-  if(!multis.length)h+='<div class="card mu">Not enough legs priced at $1.20 or more. Add odds to a few more legs.</div>';
+  if(!multis.length){const pr=cands.filter(c=>c.odds>=1.2).length,lo=cands.filter(c=>c.odds>0&&c.odds<1.2).length;h+=`<div class="card mu">You have ${pr} leg${pr==1?'':'s'} priced at $1.20 or more${lo?` (${lo} under $1.20 left out)`:''}. A multi needs at least 3.</div>`}
   else{
     if(multis.length<n)h+=`<div class="card mu">Only enough priced legs for ${multis.length} multi${multis.length>1?'s':''}. Each needs 3-4 legs from different players, and no leg is used twice. Price more legs to get more.</div>`;
     multis.forEach((m,i)=>{
       h+=`<div class="card"><div class="row"><b>${multis.length>1?'Multi '+(i+1):'Slip'}</b><span class="mu">${m.legs.length} legs</span></div>`;
       m.legs.forEach(c=>h+=`<div class="row" style="margin-top:10px"><span><b>${c.name}</b><br><span class="mu">${c.stat} ${c.sel}+ · $${c.odds.toFixed(2)}</span></span><span class="tag">${marg(c).toFixed(2)}x</span></div>`);
-      h+=`<div style="margin-top:12px"><div class="mu">Combined</div><div class="total">$${m.total.toFixed(2)}</div>${m.total<2.5?'<div class="warn">Under $2.50. Raise a line or swap a leg.</div>':''}</div>
+      h+=`<div style="margin-top:12px"><div class="mu">Combined</div><div class="total">$${m.total.toFixed(2)}</div>${m.total<2.5?'<div class="warn">Under $2.50. Raise a line or swap a leg.</div>':''}${m.same?'<div class="mu">Includes one player twice with different stats, so those legs are linked.</div>':''}</div>
       <div class="row" style="margin-top:12px"><span class="mu">Stake $</span><input id="stk${i}" class="odds" style="margin:0;width:120px" type="number" inputmode="decimal" placeholder="0"></div>
       <div class="row" style="margin-top:8px"><span class="mu">Actual odds</span><input id="aod${i}" class="odds" style="margin:0;width:120px" type="number" inputmode="decimal" step="0.01" value="${m.total.toFixed(2)}"></div>
       <button class="big" id="sv${i}" style="margin-bottom:0" onclick="saveBet(${i})">Save this bet</button></div>`;
