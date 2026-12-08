@@ -53,7 +53,7 @@ h2{font-size:13px;color:var(--mu);text-transform:uppercase;letter-spacing:.06em;
 details{margin:24px 0}summary{color:var(--mu);font-size:14px}
 #log{white-space:pre-wrap;font-size:12px;color:var(--mu)}
 </style></head><body>
-<header><div class="top"><button class="ic" id="back" onclick="go(stage-1)" hidden>←</button><h1>Leg <b>Picker</b></h1><button class="ic" onclick="location.reload()">↻</button></div></header>
+<header><div class="top"><button class="ic" id="back" onclick="go(stage-1)" hidden>←</button><h1>Leg <b>Picker</b></h1><button class="ic" onclick="cfg()">⚙</button><button class="ic" onclick="location.reload()">↻</button></div></header>
 <div id="toast"></div>
 <main>
 <section id="s1">
@@ -70,6 +70,8 @@ details{margin:24px 0}summary{color:var(--mu);font-size:14px}
   <div id="prog" class="mu" style="text-align:center"></div>
 </section>
 <section id="s3" hidden>
+  <div class="card row"><select id="bk" onchange="fill()" style="flex:1;height:44px;border-radius:12px;border:1px solid var(--bd);background:var(--bg);color:var(--tx);padding:0 10px;font-size:16px"><option>Bookmaker</option></select><button class="chip" onclick="getOdds()">Get odds</button></div>
+  <div class="mu" id="oddsmsg" style="margin:0 2px 8px"></div>
   <div class="tabs" id="tabs"></div>
   <div class="mu" style="margin:2px 2px 6px">Every leg below hit all of the last 5 games, and all of the last 5 with your out players missing. Enter the Sportsbet odds to include a leg. Skip any that aren't in Hot Legs.</div>
   <div id="legs"></div>
@@ -98,7 +100,7 @@ async function loadGames(){
     const ev=(await J(B+'/scoreboard?dates='+$('date').value.replace(/-/g,''))).events||[];
     $('games').innerHTML=ev.length?'':'<div class="card mu">No games on this date.</div>';
     ev.forEach(e=>{
-      const t=e.competitions[0].competitors.map(c=>({id:c.team.id,abbr:c.team.abbreviation}));
+      const t=e.competitions[0].competitors.map(c=>({id:c.team.id,abbr:c.team.abbreviation,name:c.team.displayName}));
       const b=document.createElement('button');b.className='game';
       b.innerHTML=`<b>${e.shortName}</b><span>${e.status.type.shortDetail}</span>`;
       b.onclick=()=>pickGame(t,e.shortName);$('games').appendChild(b);
@@ -170,7 +172,7 @@ function drawLegs(){
   const list=cands.filter(c=>c.stat===stat);
   $('legs').innerHTML=list.length?list.map(c=>{const i=cands.indexOf(c);return `<div class="card leg ${c.odds>=1.2?'priced':''}">
     <div class="row"><b>${c.name}</b><span class="tag">${c.team}</span></div>
-    <div class="lines">${c.lines.map(l=>`<button class="${l===c.sel?'on':''}" onclick="cands[${i}].sel=${l};drawLegs()">${l}+</button>`).join('')}</div>
+    <div class="lines">${c.lines.map(l=>`<button class="${l===c.sel?'on':''}" onclick="cands[${i}].sel=${l};if(cands[${i}].prices)cands[${i}].odds=cands[${i}].prices[${l}]||0;drawLegs()">${l}+</button>`).join('')}</div>
     <div class="nums">Last 5 ${c.n.map(v=>`<i>${v}</i>`).join('')}</div>
     ${c.woOn?`<div class="nums">Out (${c.w.length}) ${c.w.map(v=>`<i>${v}</i>`).join('')}</div>`:''}
     <input class="odds" type="number" inputmode="decimal" step="0.01" placeholder="Sportsbet odds" value="${c.odds||''}" oninput="cands[${i}].odds=+this.value;cnt()" onchange="drawLegs()"></div>`}).join(''):'<div class="card mu">Nothing here hit every game. Try another tab, or go back and lower the minimum with-out games.</div>';
@@ -197,6 +199,38 @@ function build(){
   }
   $('slip').innerHTML=h+'<button class="big" onclick="$(\'sheet\').hidden=true">Close</button>';
   $('sheet').hidden=false;
+}
+let ODDS=null;
+const MK={PTS:'player_points_alternate',AST:'player_assists_alternate',REB:'player_rebounds_alternate','3PM':'player_threes_alternate'};
+const nm=s=>String(s).toLowerCase().normalize('NFD').replace(/[^a-z ]/g,'').replace(/ (jr|sr|ii|iii|iv)$/,'').trim();
+function cfg(){
+  try{const k=prompt('Paste your Odds API key (stays on this phone only)',localStorage.getItem('oak')||'');if(k!==null)localStorage.setItem('oak',k.trim())}catch(e){toast('Could not save key: '+e.message)}
+}
+async function getOdds(){
+  let key='';try{key=localStorage.getItem('oak')||''}catch(e){}
+  if(!key){toast('Tap the gear at the top and paste your Odds API key first');return}
+  $('oddsmsg').innerHTML='<span class="spin"></span>Getting odds…';
+  try{
+    const evs=await J(`https://api.the-odds-api.com/v4/sports/basketball_nba/events?apiKey=${key}`);
+    const ev=evs.find(e=>teams.some(t=>t.name===e.home_team)&&teams.some(t=>t.name===e.away_team));
+    if(!ev)throw new Error('this game is not in the odds feed yet');
+    const d=await J(`https://api.the-odds-api.com/v4/sports/basketball_nba/events/${ev.id}/odds?regions=au&markets=${Object.values(MK).join(',')}&oddsFormat=decimal&apiKey=${key}`);
+    ODDS=d.bookmakers||[];
+    $('bk').innerHTML=ODDS.length?ODDS.map((b,i)=>`<option value="${i}">${b.title}</option>`).join(''):'<option>No bookmakers</option>';
+    const sb=ODDS.findIndex(b=>/sportsbet/i.test(b.key));if(sb>=0)$('bk').value=sb;
+    fill();
+  }catch(e){$('oddsmsg').textContent='';toast('Odds failed: '+e.message)}
+}
+function fill(){
+  const b=ODDS&&ODDS[+$('bk').value];if(!b)return;
+  let n=0;
+  cands.forEach(c=>{
+    const m=b.markets.find(x=>x.key===MK[c.stat]);c.prices={};
+    if(m)m.outcomes.filter(o=>o.name==='Over'&&nm(o.description)===nm(c.name)).forEach(o=>c.prices[Math.round(o.point+0.5)]=o.price);
+    c.odds=c.prices[c.sel]||0;if(c.odds)n++;
+  });
+  $('oddsmsg').textContent=n+' of '+cands.length+' legs priced by '+b.title+'. Type any missing odds by hand.';
+  drawLegs();
 }
 loadGames();
 </script></body></html>
