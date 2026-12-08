@@ -51,12 +51,19 @@ input:focus,select:focus,button:focus-visible{outline:2px solid var(--ac);outlin
 .lines{display:flex;gap:6px;margin:10px 0 0;flex-wrap:wrap}
 .lines button{min-width:46px;height:38px;border:1px solid var(--bd);border-radius:11px;background:var(--bg);color:var(--tx);font-size:15px;padding:0 12px}
 .lines button.on{background:var(--tx);color:var(--bg);border-color:var(--tx);font-weight:700}
-.leg .lines{margin:12px 0}
+.leg{padding:12px 14px}
+.leg .lines{position:relative;flex-wrap:nowrap;overflow-x:auto;gap:6px;margin:8px -14px;padding:0 14px;scroll-snap-type:x proximity;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.leg .lines::-webkit-scrollbar{display:none}
+.leg .lines button{flex:none;min-width:44px;height:34px;padding:0 10px;font-size:14px;scroll-snap-align:center}
+.leg .nums{margin-top:4px}
+.leg .nums i{padding:2px 8px;font-size:13px}
+.leg .odds{height:42px;margin-top:8px;font-size:17px}
 .nums{display:flex;align-items:center;flex-wrap:wrap;gap:5px;margin-top:6px;font-size:13px;color:var(--mu)}
 .nums i{font-style:normal;color:var(--tx);background:var(--bg);border-radius:8px;padding:3px 9px;font-size:14px;font-weight:600}
 .odds{width:100%;height:50px;margin-top:12px;border:1px solid var(--bd);border-radius:13px;background:var(--bg);color:var(--tx);padding:0 14px;font-size:18px;font-weight:600}
 #bar{position:fixed;left:0;right:0;bottom:0;z-index:6;gap:14px;align-items:center;justify-content:center;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--card) 86%,transparent);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);border-top:1px solid var(--bd)}
 #bar button{flex:1;max-width:320px}
+#nm{height:50px;border-radius:15px;border:1px solid var(--bd);background:var(--card);color:var(--tx);padding:0 10px;font-size:16px}
 #sheet{position:fixed;inset:0;z-index:9;background:#0008;-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);display:flex;align-items:flex-end}
 #sheet>div{background:var(--bg);width:100%;max-width:600px;margin:auto;border-radius:26px 26px 0 0;padding:12px 16px calc(18px + env(safe-area-inset-bottom));max-height:90%;overflow:auto}
 #sheet>div::before{content:"";display:block;width:40px;height:4px;border-radius:4px;background:var(--bd);margin:0 auto 14px}
@@ -76,7 +83,7 @@ details{margin:26px 0}summary{color:var(--mu);font-size:14px}
 <main>
 <section id="s1">
   <div class="date"><button class="ic" onclick="shift(-1)">‹</button><input type="date" id="date" onchange="loadGames()"><button class="ic" onclick="shift(1)">›</button></div>
-  <div class="mu" style="text-align:center;margin-top:6px">US Eastern date. Tap a game.</div>
+  <div class="mu" style="text-align:center;margin-top:6px">Australian date and time (AEST/AEDT). Tap a game.</div>
   <div id="games"></div>
 </section>
 <section id="s2" hidden>
@@ -104,7 +111,7 @@ details{margin:26px 0}summary{color:var(--mu);font-size:14px}
 </section>
 <details><summary>Debug log</summary><div id="log"></div></details>
 </main>
-<div id="bar" style="display:none"><span class="mu" id="cnt">0 priced</span><button onclick="build()">Build slip</button></div>
+<div id="bar" style="display:none"><span class="mu" id="cnt">0 priced</span><select id="nm" title="Number of multis"><option value="1">1 multi</option><option value="2">2 multis</option><option value="3">3 multis</option><option value="4">4 multis</option><option value="5">5 multis</option></select><button onclick="build()">Build</button></div>
 <div id="sheet" hidden onclick="if(event.target===this)this.hidden=true"><div id="slip"></div></div>
 <script>
 const B='https://site.api.espn.com/apis/site/v2/sports/basketball/nba';
@@ -117,18 +124,26 @@ const RANGES={PTS:[10,25],AST:[2,8],REB:[2,8],'3PM':[1,3]};
 let stage=1,teams=[],out=new Set(),cands=[],stat='PTS',minWo=3;
 
 function go(n){stage=n;['s1','s2','s3','s4'].forEach((id,i)=>$(id).hidden=i+1!==n);$('back').hidden=n===1;$('bar').style.display=n===3?'flex':'none';scrollTo(0,0)}
-$('date').value=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York'}).format(new Date());
+const AU='Australia/Sydney';
+const auDay=d=>new Intl.DateTimeFormat('en-CA',{timeZone:AU}).format(d);
+const fmt=iso=>iso?new Intl.DateTimeFormat('en-AU',{timeZone:AU,weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit',hour12:true,timeZoneName:'short'}).format(new Date(iso)):'';
+$('date').value=auDay(new Date());
 function shift(n){const d=new Date($('date').value+'T12:00:00');d.setDate(d.getDate()+n);$('date').value=d.toISOString().slice(0,10);loadGames()}
 
 async function loadGames(){
   $('games').innerHTML='<div class="card mu"><span class="spin"></span>Loading games…</div>';
   try{
-    const ev=(await J(B+'/scoreboard?dates='+$('date').value.replace(/-/g,''))).events||[];
-    $('games').innerHTML=ev.length?'':'<div class="card mu">No games on this date.</div>';
+    const day=$('date').value;
+    const prev=new Date(new Date(day+'T12:00:00Z').getTime()-864e5).toISOString().slice(0,10);
+    const res=await Promise.all([prev,day].map(x=>J(B+'/scoreboard?dates='+x.replace(/-/g,''))));
+    const seen=new Set();
+    const ev=res.flatMap(r=>r.events||[]).filter(e=>{if(seen.has(e.id))return false;seen.add(e.id);return auDay(new Date(e.date))===day}).sort((x,y)=>new Date(x.date)-new Date(y.date));
+    $('games').innerHTML=ev.length?'':'<div class="card mu">No games start on this date in Australian time.</div>';
     ev.forEach(e=>{
       const t=e.competitions[0].competitors.map(c=>({id:c.team.id,abbr:c.team.abbreviation,name:c.team.displayName}));
+      const st=e.status.type,tag=st.completed?' · Final':st.state==='in'?' · Live':'';
       const b=document.createElement('button');b.className='game';
-      b.innerHTML=`<b>${e.shortName}</b><span>${e.status.type.shortDetail}</span>`;
+      b.innerHTML=`<b>${e.shortName}</b><span>${fmt(e.date)}${tag}</span>`;
       b.onclick=()=>pickGame(t,e.shortName,e.id,e.date);$('games').appendChild(b);
     });
   }catch(e){$('games').innerHTML='';toast('Could not load games ('+e.message+')')}
@@ -202,29 +217,50 @@ function drawLegs(){
     <div class="nums">Last 5 ${c.n.map(v=>`<i>${v}</i>`).join('')}</div>
     ${c.woOn?`<div class="nums">Out (${c.w.length}) ${c.w.map(v=>`<i>${v}</i>`).join('')}</div>`:''}
     <input class="odds" type="number" inputmode="decimal" step="0.01" placeholder="Sportsbet odds" value="${c.odds||''}" oninput="cands[${i}].odds=+this.value;cnt()" onchange="drawLegs()"></div>`}).join(''):'<div class="card mu">Nothing here hit every game. Try another tab, or go back and lower the minimum with-out games.</div>';
-  cnt();
+  cnt();center();
 }
+function center(){document.querySelectorAll('.leg .lines').forEach(r=>{const b=r.querySelector('button.on');if(b)r.scrollLeft=b.offsetLeft-r.clientWidth/2+b.offsetWidth/2})}
 const cnt=()=>$('cnt').textContent=cands.filter(c=>c.odds>=1.2).length+' priced';
 const marg=c=>Math.min(...c.n,...c.w)/c.sel;
 
+function make(pool){
+  const s=[],used=new Set();let p=1;
+  for(const c of pool){if(s.length==4)break;if(used.has(c.name))continue;s.push(c);used.add(c.name);p*=c.odds;if(s.length>=3&&p>=2.5)break}
+  while(p<2.5&&s.length){
+    const lo=s.reduce((a,b)=>a.odds<b.odds?a:b);
+    const rest=pool.filter(c=>!s.includes(c)&&!s.some(x=>x!==lo&&x.name===c.name));
+    if(!rest.length)break;
+    const hi=rest.reduce((a,b)=>a.odds>b.odds?a:b);
+    if(hi.odds<=lo.odds)break;
+    s[s.indexOf(lo)]=hi;p=s.reduce((a,c)=>a*c.odds,1);
+  }
+  return s.length>=3?{legs:s,total:p}:null;
+}
 function build(){
-  const el=[],seen=new Set();
-  cands.filter(c=>c.odds>=1.2).sort((a,b)=>marg(b)-marg(a)).forEach(c=>{if(!seen.has(c.name)){seen.add(c.name);el.push(c)}});
-  let s=[],p=1;
-  for(const c of el){if(s.length==4)break;s.push(c);p*=c.odds;if(s.length>=3&&p>=2.5)break}
-  while(p<2.5){
-    const rest=el.filter(c=>!s.includes(c));if(!rest.length||!s.length)break;
-    const lo=s.reduce((a,b)=>a.odds<b.odds?a:b),hi=rest.reduce((a,b)=>a.odds>b.odds?a:b);
-    if(hi.odds<=lo.odds)break;s[s.indexOf(lo)]=hi;p=s.reduce((a,c)=>a*c.odds,1);
+  const n=+$('nm').value||1;
+  let pool=cands.filter(c=>c.odds>=1.2).sort((a,b)=>marg(b)-marg(a));
+  const multis=[];
+  while(multis.length<n){
+    const m=make(pool);if(!m)break;
+    multis.push(m);pool=pool.filter(c=>!m.legs.includes(c));
   }
-  lastSlip={legs:s.slice(),total:p};
-  let h='<h2 style="margin-top:0">Suggested slip</h2>';
-  if(s.length<3)h+='<div class="card mu">Not enough legs priced at $1.20 or more. Add odds to a few more legs.</div>';
+  lastSlip=multis;
+  let h='<h2 style="margin-top:0">'+(multis.length>1?multis.length+' multis':'Suggested slip')+'</h2>';
+  if(!multis.length)h+='<div class="card mu">Not enough legs priced at $1.20 or more. Add odds to a few more legs.</div>';
   else{
-    s.forEach(c=>h+=`<div class="card row"><span><b>${c.name}</b><br><span class="mu">${c.stat} ${c.sel}+ · $${c.odds.toFixed(2)}</span></span><span class="tag">${marg(c).toFixed(2)}x</span></div>`);
-    h+=`<div class="card"><div class="mu">${s.length} legs, combined</div><div class="total">$${p.toFixed(2)}</div>${p<2.5?'<div class="warn">Under $2.50. Raise a line or swap a leg.</div>':''}<div class="mu" style="margin-top:6px">Simple multiply. Sportsbet's same game multi price can differ. The x number shows how far the weakest recent game sat above the line.</div></div>`;
+    if(multis.length<n)h+=`<div class="card mu">Only enough priced legs for ${multis.length} multi${multis.length>1?'s':''}. Each needs 3-4 legs from different players, and no leg is used twice. Price more legs to get more.</div>`;
+    multis.forEach((m,i)=>{
+      h+=`<div class="card"><div class="row"><b>${multis.length>1?'Multi '+(i+1):'Slip'}</b><span class="mu">${m.legs.length} legs</span></div>`;
+      m.legs.forEach(c=>h+=`<div class="row" style="margin-top:10px"><span><b>${c.name}</b><br><span class="mu">${c.stat} ${c.sel}+ · $${c.odds.toFixed(2)}</span></span><span class="tag">${marg(c).toFixed(2)}x</span></div>`);
+      h+=`<div style="margin-top:12px"><div class="mu">Combined</div><div class="total">$${m.total.toFixed(2)}</div>${m.total<2.5?'<div class="warn">Under $2.50. Raise a line or swap a leg.</div>':''}</div>
+      <div class="row" style="margin-top:12px"><span class="mu">Stake $</span><input id="stk${i}" class="odds" style="margin:0;width:120px" type="number" inputmode="decimal" placeholder="0"></div>
+      <div class="row" style="margin-top:8px"><span class="mu">Actual odds</span><input id="aod${i}" class="odds" style="margin:0;width:120px" type="number" inputmode="decimal" step="0.01" value="${m.total.toFixed(2)}"></div>
+      <button class="big" id="sv${i}" style="margin-bottom:0" onclick="saveBet(${i})">Save this bet</button></div>`;
+    });
+    h+='<div class="mu" style="margin:6px 2px">Simple multiply. Sportsbet\'s same game multi price can differ. The x number shows how far the weakest recent game sat above the line.</div>';
+    if(multis.length>1)h+='<button class="big" onclick="saveAll()">Save all multis</button>';
   }
-  $('slip').innerHTML=h+(s.length>=3?`<div class="card"><div class="row"><span class="mu">Stake $</span><input id="stk" class="odds" style="margin:0;width:120px" type="number" inputmode="decimal" placeholder="0"></div><div class="row" style="margin-top:8px"><span class="mu">Actual odds</span><input id="aod" class="odds" style="margin:0;width:120px" type="number" inputmode="decimal" step="0.01" value="${p.toFixed(2)}"></div><div class="mu" style="margin-top:6px">Change the odds if Sportsbet's price differs.</div><button class="big" style="margin-bottom:0" onclick="saveBet()">Save this bet</button></div>`:'')+'<button class="big" onclick="$(\'sheet\').hidden=true">Close</button>';
+  $('slip').innerHTML=h+'<button class="big" onclick="$(\'sheet\').hidden=true">Close</button>';
   $('sheet').hidden=false;
 }
 let ODDS=null;
@@ -265,11 +301,21 @@ const getBets=()=>allBets().filter(x=>!x.del);
 const putAll=b=>{try{localStorage.setItem('bets',JSON.stringify(b))}catch(e){toast('Could not save: '+e.message)}};
 function update(id,fn){const b=allBets(),x=b.find(z=>z.id===id);if(x){fn(x);x.upd=Date.now();putAll(b);drawBets();sync(true)}}
 function back(){go(stage===4?prevStage:stage-1)}
-function saveBet(){
+function mk(i){
+  const m=lastSlip[i];
+  return{id:Date.now()+i,upd:Date.now(),game:curGame.name||'Game',eid:curGame.eid,start:curGame.start,stake:+$('stk'+i).value||0,odds:+$('aod'+i).value||m.total,status:'pending',
+    legs:m.legs.map(c=>({pid:c.pid,name:c.name,stat:c.stat,line:c.sel,odds:c.odds,res:null}))};
+}
+function saveBet(i){
+  if(!lastSlip||!lastSlip[i])return;
+  const b=allBets();b.unshift(mk(i));putAll(b);
+  const btn=$('sv'+i);btn.textContent='Saved ✓';btn.disabled=true;btn.style.opacity=.6;
+  if(lastSlip.length===1){$('sheet').hidden=true;showBets()}else sync(true);
+}
+function saveAll(){
   if(!lastSlip)return;
   const b=allBets();
-  b.unshift({id:Date.now(),upd:Date.now(),game:curGame.name||'Game',eid:curGame.eid,start:curGame.start,stake:+$('stk').value||0,odds:+$('aod').value||lastSlip.total,status:'pending',
-    legs:lastSlip.legs.map(c=>({pid:c.pid,name:c.name,stat:c.stat,line:c.sel,odds:c.odds,res:null}))});
+  lastSlip.forEach((m,i)=>{const btn=$('sv'+i);if(btn&&!btn.disabled)b.unshift(mk(i))});
   putAll(b);$('sheet').hidden=true;showBets();
 }
 function showBets(){if(stage!==4)prevStage=stage;go(4);drawBets();sync(true)}
@@ -279,7 +325,7 @@ function drawBets(){
   const pl=sett.reduce((a,x)=>a+(x.status==='won'?x.stake*(x.odds-1):-x.stake),0);
   const roi=staked?pl/staked*100:0;
   $('sum').innerHTML=`<div class="card"><div class="row"><span><div class="mu">Profit / loss</div><div class="total" style="${pl<0?'color:var(--bad)':''}">${pl<0?'-':''}$${Math.abs(pl).toFixed(2)}</div><div class="mu">$${staked.toFixed(2)} staked</div></span><span style="text-align:right"><div><b>ROI ${roi.toFixed(1)}%</b></div><div>${won.length} won · ${lost.length} lost</div><div class="mu">${sett.length?Math.round(100*won.length/sett.length):0}% strike · ${b.filter(x=>x.status==='pending').length} pending</div></span></div></div>`;
-  $('bets').innerHTML=b.length?b.map(x=>`<div class="card"><div class="row"><b>${x.game}</b><span class="tag" style="${x.status==='won'?'background:var(--ok);color:#fff':x.status==='lost'?'background:var(--bad);color:#fff':''}">${x.status.toUpperCase()}</span></div>
+  $('bets').innerHTML=b.length?b.map(x=>`<div class="card"><div class="row"><b>${x.game}</b><span class="tag" style="${x.status==='won'?'background:var(--ok);color:#fff':x.status==='lost'?'background:var(--bad);color:#fff':''}">${x.status.toUpperCase()}</span></div><div class="mu">${fmt(x.start)}</div>
     ${x.legs.map(l=>`<div style="margin-top:6px">${l.res===true?'✅':l.res===false?'❌':'⏳'} ${l.name} ${l.stat} ${l.line}+ <span class="mu">$${(+l.odds).toFixed(2)}</span></div>`).join('')}
     <div class="mu" style="margin-top:8px">$${x.stake.toFixed(2)} stake at $${(+x.odds).toFixed(2)}</div>
     <div class="lines"><button onclick="mark(${x.id},'won')">Won</button><button onclick="mark(${x.id},'lost')">Lost</button><button onclick="mark(${x.id},'pending')">Pending</button><button onclick="editBet(${x.id})">Edit</button><button onclick="del(${x.id})">Delete</button></div></div>`).join(''):'<div class="card mu">No saved bets yet. Build a slip and tap Save this bet.</div>';
