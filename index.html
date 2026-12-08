@@ -54,7 +54,7 @@ h2{font-size:13px;color:var(--mu);text-transform:uppercase;letter-spacing:.06em;
 details{margin:24px 0}summary{color:var(--mu);font-size:14px}
 #log{white-space:pre-wrap;font-size:12px;color:var(--mu)}
 </style></head><body>
-<header><div class="top"><button class="ic" id="back" onclick="go(stage-1)" hidden>←</button><h1>Leg <b>Picker</b></h1><button class="ic" onclick="cfg()">⚙</button><button class="ic" onclick="location.reload()">↻</button></div></header>
+<header><div class="top"><button class="ic" id="back" onclick="back()" hidden>←</button><h1>Leg <b>Picker</b></h1><button class="ic" onclick="showBets()">📋</button><button class="ic" onclick="cfg()">⚙</button><button class="ic" onclick="location.reload()">↻</button></div></header>
 <div id="toast"></div>
 <main>
 <section id="s1">
@@ -77,6 +77,14 @@ details{margin:24px 0}summary{color:var(--mu);font-size:14px}
   <div class="mu" style="margin:2px 2px 6px">Every leg below hit all of the last 5 games, and all of the last 5 with your out players missing. Enter the Sportsbet odds to include a leg. Skip any that aren't in Hot Legs.</div>
   <div id="legs"></div>
 </section>
+<section id="s4" hidden>
+  <div id="sum"></div>
+  <button class="big" onclick="settle()">Check results</button>
+  <div class="lines" style="justify-content:center"><button onclick="sync(false)">Sync</button><button onclick="sheetCfg()">Sheet setup</button><button onclick="backup()">Copy backup</button><button onclick="restore()">Restore</button></div>
+  <div class="mu" id="sync" style="text-align:center;margin:6px 0"></div>
+  <div class="mu" style="text-align:center">Results are read from ESPN a few hours after the game. Tap Won or Lost on a bet to set it yourself.</div>
+  <div id="bets"></div>
+</section>
 <details><summary>Debug log</summary><div id="log"></div></details>
 </main>
 <div id="bar" style="display:none"><span class="mu" id="cnt">0 priced</span><button onclick="build()">Build slip</button></div>
@@ -91,7 +99,7 @@ const J=async u=>{const r=await fetch(u);if(!r.ok)throw new Error(r.status+' '+u
 const RANGES={PTS:[10,25],AST:[2,8],REB:[2,8],'3PM':[1,3]};
 let stage=1,teams=[],out=new Set(),cands=[],stat='PTS',minWo=3;
 
-function go(n){stage=n;['s1','s2','s3'].forEach((id,i)=>$(id).hidden=i+1!==n);$('back').hidden=n===1;$('bar').style.display=n===3?'flex':'none';scrollTo(0,0)}
+function go(n){stage=n;['s1','s2','s3','s4'].forEach((id,i)=>$(id).hidden=i+1!==n);$('back').hidden=n===1;$('bar').style.display=n===3?'flex':'none';scrollTo(0,0)}
 $('date').value=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York'}).format(new Date());
 function shift(n){const d=new Date($('date').value+'T12:00:00');d.setDate(d.getDate()+n);$('date').value=d.toISOString().slice(0,10);loadGames()}
 
@@ -104,12 +112,12 @@ async function loadGames(){
       const t=e.competitions[0].competitors.map(c=>({id:c.team.id,abbr:c.team.abbreviation,name:c.team.displayName}));
       const b=document.createElement('button');b.className='game';
       b.innerHTML=`<b>${e.shortName}</b><span>${e.status.type.shortDetail}</span>`;
-      b.onclick=()=>pickGame(t,e.shortName);$('games').appendChild(b);
+      b.onclick=()=>pickGame(t,e.shortName,e.id,e.date);$('games').appendChild(b);
     });
   }catch(e){$('games').innerHTML='';toast('Could not load games ('+e.message+')')}
 }
 
-async function pickGame(t,name){
+async function pickGame(t,name,eid,start){curGame={name,eid,start};
   teams=t;out=new Set();$('gname').textContent=name;$('teams').innerHTML='<div class="card mu"><span class="spin"></span>Loading rosters…</div>';
   go(2);
   try{
@@ -159,7 +167,7 @@ async function analyse(){
       for(const s in RANGES){
         const lines=[];
         for(let t=RANGES[s][0];t<=RANGES[s][1];t++)if(n5.every(g=>g[s]>=t)&&wo.every(g=>g[s]>=t))lines.push(t);
-        if(lines.length)cands.push({name:p.name,team:tm.abbr,stat:s,lines,sel:lines[lines.length-1],n:n5.map(g=>g[s]),w:wo.map(g=>g[s]),woOn:useWo,odds:0});
+        if(lines.length)cands.push({pid:p.id,name:p.name,team:tm.abbr,stat:s,lines,sel:lines[lines.length-1],n:n5.map(g=>g[s]),w:wo.map(g=>g[s]),woOn:useWo,odds:0});
       }
     });
   }
@@ -192,13 +200,14 @@ function build(){
     const lo=s.reduce((a,b)=>a.odds<b.odds?a:b),hi=rest.reduce((a,b)=>a.odds>b.odds?a:b);
     if(hi.odds<=lo.odds)break;s[s.indexOf(lo)]=hi;p=s.reduce((a,c)=>a*c.odds,1);
   }
+  lastSlip={legs:s.slice(),total:p};
   let h='<h2 style="margin-top:0">Suggested slip</h2>';
   if(s.length<3)h+='<div class="card mu">Not enough legs priced at $1.20 or more. Add odds to a few more legs.</div>';
   else{
     s.forEach(c=>h+=`<div class="card row"><span><b>${c.name}</b><br><span class="mu">${c.stat} ${c.sel}+ · $${c.odds.toFixed(2)}</span></span><span class="tag">${marg(c).toFixed(2)}x</span></div>`);
     h+=`<div class="card"><div class="mu">${s.length} legs, combined</div><div class="total">$${p.toFixed(2)}</div>${p<2.5?'<div class="warn">Under $2.50. Raise a line or swap a leg.</div>':''}<div class="mu" style="margin-top:6px">Simple multiply. Sportsbet's same game multi price can differ. The x number shows how far the weakest recent game sat above the line.</div></div>`;
   }
-  $('slip').innerHTML=h+'<button class="big" onclick="$(\'sheet\').hidden=true">Close</button>';
+  $('slip').innerHTML=h+(s.length>=3?`<div class="card"><div class="row"><span class="mu">Stake $</span><input id="stk" class="odds" style="margin:0;width:120px" type="number" inputmode="decimal" placeholder="0"></div><div class="row" style="margin-top:8px"><span class="mu">Actual odds</span><input id="aod" class="odds" style="margin:0;width:120px" type="number" inputmode="decimal" step="0.01" value="${p.toFixed(2)}"></div><div class="mu" style="margin-top:6px">Change the odds if Sportsbet's price differs.</div><button class="big" style="margin-bottom:0" onclick="saveBet()">Save this bet</button></div>`:'')+'<button class="big" onclick="$(\'sheet\').hidden=true">Close</button>';
   $('sheet').hidden=false;
 }
 let ODDS=null;
@@ -232,6 +241,94 @@ function fill(){
   });
   $('oddsmsg').textContent=n+' of '+cands.length+' legs priced by '+b.title+'. Type any missing odds by hand.';
   drawLegs();
+}
+let lastSlip=null,curGame={},prevStage=1;
+const allBets=()=>{try{return JSON.parse(localStorage.getItem('bets')||'[]')}catch(e){return []}};
+const getBets=()=>allBets().filter(x=>!x.del);
+const putAll=b=>{try{localStorage.setItem('bets',JSON.stringify(b))}catch(e){toast('Could not save: '+e.message)}};
+function update(id,fn){const b=allBets(),x=b.find(z=>z.id===id);if(x){fn(x);x.upd=Date.now();putAll(b);drawBets();sync(true)}}
+function back(){go(stage===4?prevStage:stage-1)}
+function saveBet(){
+  if(!lastSlip)return;
+  const b=allBets();
+  b.unshift({id:Date.now(),upd:Date.now(),game:curGame.name||'Game',eid:curGame.eid,start:curGame.start,stake:+$('stk').value||0,odds:+$('aod').value||lastSlip.total,status:'pending',
+    legs:lastSlip.legs.map(c=>({pid:c.pid,name:c.name,stat:c.stat,line:c.sel,odds:c.odds,res:null}))});
+  putAll(b);$('sheet').hidden=true;showBets();
+}
+function showBets(){if(stage!==4)prevStage=stage;go(4);drawBets();sync(true)}
+function drawBets(){
+  const b=getBets(),won=b.filter(x=>x.status==='won'),lost=b.filter(x=>x.status==='lost');
+  const sett=[...won,...lost],staked=sett.reduce((a,x)=>a+x.stake,0);
+  const pl=sett.reduce((a,x)=>a+(x.status==='won'?x.stake*(x.odds-1):-x.stake),0);
+  const roi=staked?pl/staked*100:0;
+  $('sum').innerHTML=`<div class="card"><div class="row"><span><div class="mu">Profit / loss</div><div class="total" style="${pl<0?'color:var(--bad)':''}">${pl<0?'-':''}$${Math.abs(pl).toFixed(2)}</div><div class="mu">$${staked.toFixed(2)} staked</div></span><span style="text-align:right"><div><b>ROI ${roi.toFixed(1)}%</b></div><div>${won.length} won · ${lost.length} lost</div><div class="mu">${sett.length?Math.round(100*won.length/sett.length):0}% strike · ${b.filter(x=>x.status==='pending').length} pending</div></span></div></div>`;
+  $('bets').innerHTML=b.length?b.map(x=>`<div class="card"><div class="row"><b>${x.game}</b><span class="tag" style="${x.status==='won'?'background:var(--ok);color:#fff':x.status==='lost'?'background:var(--bad);color:#fff':''}">${x.status.toUpperCase()}</span></div>
+    ${x.legs.map(l=>`<div style="margin-top:6px">${l.res===true?'✅':l.res===false?'❌':'⏳'} ${l.name} ${l.stat} ${l.line}+ <span class="mu">$${(+l.odds).toFixed(2)}</span></div>`).join('')}
+    <div class="mu" style="margin-top:8px">$${x.stake.toFixed(2)} stake at $${(+x.odds).toFixed(2)}</div>
+    <div class="lines"><button onclick="mark(${x.id},'won')">Won</button><button onclick="mark(${x.id},'lost')">Lost</button><button onclick="mark(${x.id},'pending')">Pending</button><button onclick="editBet(${x.id})">Edit</button><button onclick="del(${x.id})">Delete</button></div></div>`).join(''):'<div class="card mu">No saved bets yet. Build a slip and tap Save this bet.</div>';
+}
+const mark=(id,st)=>update(id,x=>x.status=st);
+function editBet(id){
+  const x=allBets().find(z=>z.id===id);if(!x)return;
+  const s=prompt('Stake $',x.stake);if(s===null)return;
+  const o=prompt('Odds',x.odds);if(o===null)return;
+  update(id,y=>{y.stake=+s||0;y.odds=+o||y.odds});
+}
+function del(id){if(confirm('Delete this bet?'))update(id,x=>x.del=true)}
+async function settle(){
+  const b=allBets(),cache={};let n=0;
+  $('sync').innerHTML='<span class="spin"></span>Checking results…';
+  for(const x of b){
+    if(x.del||x.status!=='pending'||!x.start||Date.now()<new Date(x.start).getTime()+3.5*36e5)continue;
+    for(const l of x.legs){
+      if(l.res!==null)continue;
+      try{
+        const lg=cache[l.pid]||(cache[l.pid]=parse(await J(G+l.pid+'/gamelog')));
+        const g=lg.find(z=>z.id===String(x.eid));
+        if(g){l.res=g[l.stat]>=l.line;n++;x.upd=Date.now()}
+      }catch(e){log('Settle failed: '+l.name)}
+    }
+    const st=x.status;
+    if(x.legs.some(l=>l.res===false))x.status='lost';
+    else if(x.legs.every(l=>l.res===true))x.status='won';
+    if(x.status!==st)x.upd=Date.now();
+  }
+  putAll(b);drawBets();
+  $('sync').textContent=n+' leg results found. Anything still ⏳ has no data yet, or the player did not play, so mark it yourself.';
+  sync(true);
+}
+const SH=()=>{try{return{u:localStorage.getItem('shu')||'',t:localStorage.getItem('sht')||''}}catch(e){return{u:'',t:''}}};
+function sheetCfg(){
+  try{
+    const u=prompt('Paste your Google Apps Script web app URL',SH().u);if(u===null)return;
+    const t=prompt('Secret word (must match the one in your script)',SH().t);if(t===null)return;
+    localStorage.setItem('shu',u.trim());localStorage.setItem('sht',t.trim());sync(false);
+  }catch(e){toast(e.message)}
+}
+const merge=(a,b)=>{const m={};[...a,...b].forEach(x=>{const o=m[x.id];if(!o||(x.upd||0)>(o.upd||0))m[x.id]=x});return Object.values(m).sort((p,q)=>q.id-p.id)};
+async function sync(silent){
+  const {u,t}=SH();
+  if(!u){if(!silent)sheetCfg();return}
+  const msg=$('sync');if(!silent)msg.textContent='Syncing…';
+  try{
+    const remote=await (await fetch(u+'?token='+encodeURIComponent(t))).json();
+    if(remote.error)throw new Error(remote.error);
+    const merged=merge(remote.bets||[],allBets());
+    putAll(merged);
+    await fetch(u,{method:'POST',mode:'no-cors',body:JSON.stringify({token:t,bets:merged})});
+    drawBets();
+    if(!silent)msg.textContent='Synced at '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+  }catch(e){if(!silent){msg.textContent='';toast('Sync failed: '+e.message)}else log('Sync failed: '+e.message)}
+}
+async function backup(){
+  const s=JSON.stringify(allBets());
+  try{await navigator.clipboard.writeText(s);$('sync').textContent='Backup copied. Paste it somewhere safe, like Notes.'}
+  catch(e){prompt('Copy this backup',s)}
+}
+function restore(){
+  const s=prompt('Paste your backup');if(!s)return;
+  try{putAll(merge(JSON.parse(s),allBets()));drawBets();sync(true);$('sync').textContent='Backup restored.'}
+  catch(e){toast('That is not a valid backup')}
 }
 loadGames();
 </script></body></html>
