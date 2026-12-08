@@ -25,6 +25,7 @@ h2{font-size:13px;color:var(--mu);text-transform:uppercase;letter-spacing:.06em;
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chip{border:1px solid var(--bd);background:var(--bg);color:var(--tx);border-radius:999px;padding:9px 13px;font-size:15px}
 .chip.out{background:var(--bad);border-color:var(--bad);color:#fff;text-decoration:line-through}
+.chip.maybe:not(.out){border-style:dashed;border-color:#f5a524}
 .seg{display:flex;background:var(--bg);border-radius:12px;padding:3px;gap:3px}
 .seg button{flex:1;height:40px;border:0;border-radius:10px;background:none;color:var(--mu);font-size:16px}
 .seg button.on{background:var(--card);color:var(--tx);font-weight:700;box-shadow:0 1px 3px #0003}
@@ -62,7 +63,7 @@ details{margin:24px 0}summary{color:var(--mu);font-size:14px}
   <div id="games"></div>
 </section>
 <section id="s2" hidden>
-  <div class="card"><b id="gname"></b><div class="mu">Tap anyone who is OUT. Injured players are pre-selected.</div></div>
+  <div class="card"><b id="gname"></b><div class="mu">Players ESPN lists as Out are pre-selected in red. Dashed ones are questionable or day-to-day: tap to treat them as out. Recheck closer to tip-off.</div></div>
   <div id="teams"></div>
   <h2>Minimum games with those players out</h2>
   <div class="seg" id="seg"></div>
@@ -112,19 +113,19 @@ async function pickGame(t,name){
   teams=t;out=new Set();$('gname').textContent=name;$('teams').innerHTML='<div class="card mu"><span class="spin"></span>Loading rosters…</div>';
   go(2);
   try{
-    const inj=new Set();
-    try{(await J(B+'/injuries')).injuries.forEach(tm=>tm.injuries.forEach(i=>{if(/out/i.test(i.status||''))inj.add(String(i.athlete&&i.athlete.id))}))}catch(e){log('Injuries failed: '+e.message)}
+    const inj=new Map();
+    try{(await J(B+'/injuries')).injuries.forEach(tm=>tm.injuries.forEach(i=>{inj.set(String(i.athlete&&i.athlete.id),i.status||'')}))}catch(e){log('Injuries failed: '+e.message)}
     for(const tm of teams){
       const r=await J(`${B}/teams/${tm.id}/roster`);
       tm.players=(r.athletes||[]).map(a=>({id:String(a.id),name:a.displayName}));
-      tm.players.forEach(p=>{if(inj.has(p.id))out.add(p.id)});
+      tm.players.forEach(p=>{p.st=inj.get(p.id)||'';if(/out/i.test(p.st))out.add(p.id)});
     }
     drawPlayers();
   }catch(e){toast('Could not load rosters ('+e.message+')');go(1)}
 }
 
 function drawPlayers(){
-  $('teams').innerHTML=teams.map(tm=>`<h2>${tm.abbr}</h2><div class="chips">${tm.players.map(p=>`<button class="chip ${out.has(p.id)?'out':''}" onclick="tog('${p.id}',this)">${p.name}</button>`).join('')}</div>`).join('');
+  $('teams').innerHTML=teams.map(tm=>`<h2>${tm.abbr}</h2><div class="chips">${tm.players.map(p=>`<button class="chip ${out.has(p.id)?'out':p.st?'maybe':''}" onclick="tog('${p.id}',this)">${p.name}${p.st&&!/out/i.test(p.st)?' · '+p.st:''}</button>`).join('')}</div>`).join('');
   $('seg').innerHTML=[2,3,4,5].map(n=>`<button class="${n===minWo?'on':''}" onclick="minWo=${n};drawPlayers()">${n}</button>`).join('');
 }
 function tog(id,el){out.has(id)?out.delete(id):out.add(id);el.classList.toggle('out')}
