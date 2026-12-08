@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en-AU"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Leg Picker</title>
+<meta name="claude:search" content="NBA leg picker for phones. Pick a game, mark players who are out, and it lists player stat legs (points, assists, rebounds, threes) that hit in every one of the last 5 games, with and without those players. Enter odds to build a 3-4 leg slip. Also known as a same game multi helper or prop bet tool.">
+
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#14181f;--mu:#667085;--ac:#0b6bff;--ok:#12805c;--bd:#e3e6eb}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1116;--card:#171b22;--tx:#eef1f5;--mu:#98a2b3;--ac:#4d8dff;--ok:#3ccf9a;--bd:#272d38}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:560px;padding:12px 12px 90px;font:15px/1.4 system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--tx)}
+h1{font-size:20px;margin:6px 0 10px}h2{font-size:14px;margin:18px 0 6px;color:var(--mu);text-transform:uppercase;letter-spacing:.04em}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:10px 12px;margin:8px 0}
+button,input,select{font:inherit;color:var(--tx)}
+button{background:var(--ac);color:#fff;border:0;border-radius:10px;padding:11px 14px;width:100%;margin:6px 0}
+button.g{background:var(--card);color:var(--tx);border:1px solid var(--bd);text-align:left}
+input,select{background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:8px}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.mu{color:var(--mu);font-size:13px}.ok{color:var(--ok);font-weight:600}
+.chips span{display:inline-block;background:var(--bg);border-radius:6px;padding:1px 7px;margin:2px 3px 2px 0;font-size:13px}
+label.p{display:flex;gap:8px;padding:5px 0;align-items:center}
+#log{white-space:pre-wrap;font-size:12px;color:var(--mu)}
+#bar{position:fixed;left:0;right:0;bottom:0;padding:8px 12px calc(8px + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--bd);display:none}
+#bar button{max-width:536px;display:block;margin:0 auto}
+</style></head><body>
+<h1>NBA Leg Picker</h1>
+<div class="card row"><input type="date" id="date"><button style="width:auto" onclick="loadGames()">Load games</button></div>
+<div id="games"></div>
+<div id="setup"></div>
+<div id="results"></div>
+<div id="slip"></div>
+<div id="bar"><button onclick="build()">Build my slip</button></div>
+<h2>Log</h2><div id="log"></div>
+<script>
+const B='https://site.api.espn.com/apis/site/v2/sports/basketball/nba';
+const G='https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/athletes/';
+const $=id=>document.getElementById(id);
+const log=m=>$('log').textContent+=m+'\n';
+const J=async u=>{const r=await fetch(u);if(!r.ok)throw new Error(r.status+' '+u);return r.json()};
+const RANGES={PTS:[10,25],AST:[2,8],REB:[2,8],'3PM':[1,3]};
+let teams=[],out=new Set(),cands=[];
+$('date').value=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York'}).format(new Date());
+
+async function loadGames(){
+  $('games').innerHTML='Loading…';$('setup').innerHTML=$('results').innerHTML=$('slip').innerHTML='';$('bar').style.display='none';
+  try{
+    const d=await J(B+'/scoreboard?dates='+$('date').value.replace(/-/g,''));
+    const ev=d.events||[];
+    $('games').innerHTML=ev.length?'':'<div class="card mu">No games on that date (US Eastern).</div>';
+    ev.forEach(e=>{
+      const t=e.competitions[0].competitors.map(c=>({id:c.team.id,abbr:c.team.abbreviation}));
+      const b=document.createElement('button');b.className='g';
+      b.innerHTML=`<b>${e.shortName}</b><br><span class="mu">${e.status.type.shortDetail}</span>`;
+      b.onclick=()=>pickGame(t);$('games').appendChild(b);
+    });
+  }catch(e){$('games').innerHTML='';log('Games failed: '+e.message)}
+}
+
+async function pickGame(t){
+  teams=t;out=new Set();$('results').innerHTML=$('slip').innerHTML='';$('bar').style.display='none';
+  $('setup').innerHTML='Loading rosters…';
+  try{
+    const inj=new Set();
+    try{(await J(B+'/injuries')).injuries.forEach(tm=>tm.injuries.forEach(i=>{
+      if(/out/i.test(i.status||''))inj.add(String(i.athlete&&i.athlete.id))}))}catch(e){log('Injuries failed: '+e.message)}
+    for(const tm of teams){
+      const r=await J(`${B}/teams/${tm.id}/roster`);
+      tm.players=(r.athletes||[]).map(a=>({id:String(a.id),name:a.displayName}));
+      tm.players.forEach(p=>{if(inj.has(p.id))out.add(p.id)});
+    }
+    drawSetup();
+  }catch(e){$('setup').innerHTML='';log('Roster failed: '+e.message)}
+}
+
+function drawSetup(){
+  let h='<h2>Tick players who are OUT</h2>';
+  teams.forEach(tm=>{
+    h+=`<div class="card"><b>${tm.abbr}</b>`;
+    tm.players.forEach(p=>h+=`<label class="p"><input type="checkbox" ${out.has(p.id)?'checked':''} onchange="tog('${p.id}',this.checked)"> ${p.name}</label>`);
+    h+='</div>';
+  });
+  h+=`<div class="card row"><span>Min with-out games</span><select id="minwo"><option>2</option><option selected>3</option><option>4</option><option>5</option></select></div>
+  <button onclick="analyse()">Find legs</button>`;
+  $('setup').innerHTML=h;
+}
+const tog=(id,on)=>on?out.add(id):out.delete(id);
+
+function parse(j){
+  const L=j.labels||[],ix=k=>L.indexOf(k),ev=j.events||{},m=[];
+  (j.seasonTypes||[]).forEach(st=>(st.categories||[]).forEach(c=>(c.events||[]).forEach(e=>{
+    const s=e.stats||[],min=parseFloat(s[ix('MIN')]);if(!(min>0))return;
+    m.push({id:String(e.eventId),d:(ev[e.eventId]||{}).gameDate||'',MIN:min,PTS:+s[ix('PTS')]||0,AST:+s[ix('AST')]||0,REB:+s[ix('REB')]||0,'3PM':parseInt(String(s[ix('3PT')]).split('-')[0])||0});
+  })));
+  return m.sort((a,b)=>b.d.localeCompare(a.d));
+}
+
+async function pool(items,fn,n=6){let i=0;await Promise.all(Array.from({length:n},async()=>{while(i<items.length){const x=items[i++];await fn(x)}}))}
+
+async function analyse(){
+  const minWo=+$('minwo').value;cands=[];$('slip').innerHTML='';
+  $('results').innerHTML='Crunching last-5 splits… (this takes a few seconds)';
+  for(const tm of teams){
+    const logs={};
+    await pool(tm.players,async p=>{try{logs[p.id]=parse(await J(G+p.id+'/gamelog'))}catch(e){log('Gamelog failed: '+p.name)}});
+    const played={};Object.keys(logs).forEach(id=>played[id]=new Set(logs[id].map(g=>g.id)));
+    const absent=[...out].filter(id=>tm.players.some(p=>p.id===id));
+    const missing=absent.some(id=>!logs[id]);
+    if(missing)log(tm.abbr+': an out player\'s log failed, with-out split skipped');
+    tm.players.filter(p=>!out.has(p.id)&&logs[p.id]).forEach(p=>{
+      const lg=logs[p.id],n5=lg.slice(0,5);
+      if(n5.length<5||n5.reduce((a,g)=>a+g.MIN,0)/5<15)return;
+      const useWo=absent.length&&!missing;
+      const wo=useWo?lg.filter(g=>absent.every(o=>!played[o].has(g.id))).slice(0,5):n5;
+      if(useWo&&wo.length<minWo)return;
+      for(const s in RANGES){
+        const lines=[];
+        for(let t=RANGES[s][0];t<=RANGES[s][1];t++)
+          if(n5.every(g=>g[s]>=t)&&wo.every(g=>g[s]>=t))lines.push(t);
+        if(lines.length)cands.push({name:p.name,team:tm.abbr,stat:s,lines,sel:lines[lines.length-1],n:n5.map(g=>g[s]),w:wo.map(g=>g[s]),woOn:useWo,odds:0});
+      }
+    });
+  }
+  drawCands();
+}
+
+const marg=c=>Math.min(...c.n,...c.w)/c.sel;
+function drawCands(){
+  if(!cands.length){$('results').innerHTML='<div class="card mu">No legs hit every game in both splits. Try a lower min with-out games.</div>';return}
+  let h='<h2>Hit every game (normal + with-out)</h2><div class="mu">Enter the Sportsbet odds for each leg. Leave blank if it isn\'t in Hot Legs.</div>';
+  ['PTS','AST','REB','3PM'].forEach(s=>{
+    const list=cands.filter(c=>c.stat===s);if(!list.length)return;
+    h+=`<h2>${s}</h2>`;
+    list.forEach(c=>{const i=cands.indexOf(c);
+      h+=`<div class="card"><div class="row"><b>${c.name}</b><span class="mu">${c.team}</span></div>
+      <div class="row"><select onchange="cands[${i}].sel=+this.value;drawNone()">${c.lines.map(l=>`<option ${l===c.sel?'selected':''}>${l}</option>`).join('')}</select><span>${s} +</span>
+      <input type="number" inputmode="decimal" step="0.01" placeholder="odds" style="width:90px" oninput="cands[${i}].odds=+this.value"></div>
+      <div class="chips mu">Last 5: ${c.n.map(v=>`<span>${v}</span>`).join('')}</div>
+      ${c.woOn?`<div class="chips mu">With out (${c.w.length}): ${c.w.map(v=>`<span>${v}</span>`).join('')}</div>`:''}</div>`});
+  });
+  $('results').innerHTML=h;$('bar').style.display='block';
+}
+const drawNone=()=>{};
+
+function build(){
+  const el=[];const seen=new Set();
+  cands.filter(c=>c.odds>=1.2).sort((a,b)=>marg(b)-marg(a)).forEach(c=>{if(!seen.has(c.name)){seen.add(c.name);el.push(c)}});
+  let s=[],p=1;
+  for(const c of el){if(s.length==4)break;s.push(c);p*=c.odds;if(s.length>=3&&p>=2.5)break}
+  while(p<2.5){
+    const rest=el.filter(c=>!s.includes(c));if(!rest.length||!s.length)break;
+    const lo=s.reduce((a,b)=>a.odds<b.odds?a:b),hi=rest.reduce((a,b)=>a.odds>b.odds?a:b);
+    if(hi.odds<=lo.odds)break;s[s.indexOf(lo)]=hi;p=s.reduce((a,c)=>a*c.odds,1);
+  }
+  let h='<h2>Suggested slip</h2>';
+  if(s.length<3)h+='<div class="card mu">Not enough legs with odds of $1.20 or more. Add odds to more legs.</div>';
+  else{
+    s.forEach(c=>h+=`<div class="card row"><span><b>${c.name}</b><br><span class="mu">${c.stat} ${c.sel}+ · $${c.odds.toFixed(2)}</span></span><span class="ok">${(marg(c)).toFixed(2)}x</span></div>`);
+    h+=`<div class="card ${p>=2.5?'ok':'mu'}">${s.length} legs · combined $${p.toFixed(2)} ${p>=2.5?'':'(under $2.50, raise a line or swap a leg)'}<br><span class="mu">Simple multiply. Sportsbet's same game multi price can differ. The x number is how far the weakest recent game sat above the line.</span></div>`;
+  }
+  $('slip').innerHTML=h;$('slip').scrollIntoView({behavior:'smooth'});
+}
+</script></body></html>
