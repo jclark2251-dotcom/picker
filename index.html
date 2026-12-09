@@ -74,6 +74,8 @@ input:focus,select:focus,button:focus-visible{outline:2px solid var(--ac);outlin
 @keyframes s{to{transform:rotate(360deg)}}
 details{margin:26px 0}summary{color:var(--mu);font-size:14px}
 #log{white-space:pre-wrap;font-size:12px;color:var(--mu)}
+.pg{height:6px;border-radius:6px;background:var(--bd);overflow:hidden;margin-top:5px}
+.pg i{display:block;height:100%;background:var(--ac);border-radius:6px}
 @media(min-width:720px){.top,main{max-width:780px}main{padding-top:22px}.card{padding:18px}}
 @media(max-width:360px){main{padding:12px}.chip{padding:8px 12px;font-size:14px}.total{font-size:30px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation-duration:2s!important}}
@@ -127,7 +129,7 @@ const J=async u=>{const r=await fetch(u);if(!r.ok)throw new Error(r.status+' '+u
 const RANGES={PTS:[10,25],AST:[2,8],REB:[2,8],'3PM':[1,3]};
 let stage=1,teams=[],out=new Set(),cands=[],stat='PTS',minWo=3,minMin=0,dg={n:0,short:0,mins:0};
 
-function go(n){stage=n;['s1','s2','s3','s4'].forEach((id,i)=>$(id).hidden=i+1!==n);$('back').hidden=n===1;$('bar').style.display=n===3?'flex':'none';scrollTo(0,0)}
+function go(n){stage=n;if(n!==4)stopLive();['s1','s2','s3','s4'].forEach((id,i)=>$(id).hidden=i+1!==n);$('back').hidden=n===1;$('bar').style.display=n===3?'flex':'none';scrollTo(0,0)}
 const AU='Australia/Sydney';
 const auDay=d=>new Intl.DateTimeFormat('en-CA',{timeZone:AU}).format(d);
 const fmt=iso=>iso?new Intl.DateTimeFormat('en-AU',{timeZone:AU,weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit',hour12:true,timeZoneName:'short'}).format(new Date(iso)):'';
@@ -329,15 +331,15 @@ function saveAll(){
   lastSlip.forEach((m,i)=>{const btn=$('sv'+i);if(btn&&!btn.disabled)b.unshift(mk(i))});
   putAll(b);$('sheet').hidden=true;showBets();
 }
-function showBets(){if(stage!==4)prevStage=stage;go(4);drawBets();sync(true)}
+function showBets(){if(stage!==4)prevStage=stage;go(4);drawBets();sync(true);startLive()}
 function drawBets(){
   const b=getBets(),won=b.filter(x=>x.status==='won'),lost=b.filter(x=>x.status==='lost');
   const sett=[...won,...lost],staked=sett.reduce((a,x)=>a+x.stake,0);
   const pl=sett.reduce((a,x)=>a+(x.status==='won'?x.stake*(x.odds-1):-x.stake),0);
   const roi=staked?pl/staked*100:0;
   $('sum').innerHTML=`<div class="card"><div class="row"><span><div class="mu">Profit / loss</div><div class="total" style="${pl<0?'color:var(--bad)':''}">${pl<0?'-':''}$${Math.abs(pl).toFixed(2)}</div><div class="mu">$${staked.toFixed(2)} staked</div></span><span style="text-align:right"><div><b>ROI ${roi.toFixed(1)}%</b></div><div>${won.length} won · ${lost.length} lost</div><div class="mu">${sett.length?Math.round(100*won.length/sett.length):0}% strike · ${b.filter(x=>x.status==='pending').length} pending</div></span></div></div>`;
-  $('bets').innerHTML=b.length?b.map(x=>`<div class="card"><div class="row"><b>${x.game}</b><span class="tag" style="${x.status==='won'?'background:var(--ok);color:#fff':x.status==='lost'?'background:var(--bad);color:#fff':''}">${x.status.toUpperCase()}</span></div><div class="mu">${fmt(x.start)}</div>
-    ${x.legs.map(l=>`<div style="margin-top:6px;${l.res===false?'color:var(--bad)':''}">${l.res===true?'✅':l.res===false?'❌':l.res==='void'?'⚪':'⏳'} ${l.name} ${l.stat} ${l.line}+ <span class="mu">$${(+l.odds).toFixed(2)}${l.res==='void'?' · did not play':l.act!=null?' · got '+l.act:''}</span></div>`).join('')}
+  $('bets').innerHTML=b.length?b.map(x=>`<div class="card"><div class="row"><b>${x.game}</b><span class="tag" style="${x.status==='won'||tagText(x)==='ALL HIT'?'background:var(--ok);color:#fff':x.status==='lost'?'background:var(--bad);color:#fff':''}">${tagText(x)}</span></div><div class="mu">${gameLine(x)}</div>
+    ${x.legs.map(l=>legRow(x,l)).join('')}
     <div class="mu" style="margin-top:8px">$${x.stake.toFixed(2)} stake at $${(+x.odds).toFixed(2)}</div>
     <div class="lines"><button onclick="mark(${x.id},'won')">Won</button><button onclick="mark(${x.id},'lost')">Lost</button><button onclick="mark(${x.id},'pending')">Pending</button><button onclick="editBet(${x.id})">Edit</button><button onclick="del(${x.id})">Delete</button></div></div>`).join(''):'<div class="card mu">No saved bets yet. Build a slip and tap Save this bet.</div>';
   viewSwitch();
@@ -354,6 +356,7 @@ async function boxscore(eid){
   const j=await J(B+'/summary?event='+eid);
   const t=((((j.header||{}).competitions||[{}])[0].status)||{}).type||{};
   const done=t.completed===true||t.state==='post';
+  const score=((((j.header||{}).competitions||[{}])[0].competitors)||[]).map(c=>((c.team||{}).abbreviation||'')+' '+(c.score||0)).join(' - ');
   const m={};
   ((j.boxscore||{}).players||[]).forEach(tm=>{
     const st=(tm.statistics||[])[0];if(!st)return;
@@ -363,7 +366,7 @@ async function boxscore(eid){
       m[String((a.athlete||{}).id)]={dnp:!x.length||a.didNotPlay===true,PTS:+x[ix('PTS')]||0,AST:+x[ix('AST')]||0,REB:+x[ix('REB')]||0,'3PM':parseInt(String(x[ix('3PT')]).split('-')[0])||0};
     });
   });
-  return{done,m};
+  return{done,m,state:t.state||'',detail:t.shortDetail||t.detail||'',score};
 }
 async function settle(){
   const b=allBets(),box={},msg=$('sync');
@@ -467,5 +470,46 @@ function drawStats(){
     card('Players you have bet on twice or more',players.length?players.map(g=>row(g.l,g.a,g.a.n>=4&&g.a.edge<-0.1?'Avoid?':'')).join(''):'<div class="mu" style="margin-top:8px">Nothing yet. Players show here after 2 settled legs.</div>')+
     '<div class="mu" style="margin:6px 4px">"vs odds" is your hit rate minus the chance the bookmaker odds imply. Above zero means you are beating the price. Small samples are noisy, so treat anything under about 20 legs as a hint, not a rule.</div>';
 }
+let LIVE={},liveT=null,tried={};
+function legRow(x,l){
+  const lv=LIVE[x.eid],a=lv&&lv.m[l.pid];
+  let ic='⏳',tx='',bar='';
+  if(l.res===true){ic='✅';tx=l.act!=null?' · got '+l.act:''}
+  else if(l.res===false){ic='❌';tx=l.act!=null?' · got '+l.act:''}
+  else if(l.res==='void'){ic='⚪';tx=' · did not play'}
+  else if(a&&!a.dnp&&lv.state!=='pre'){
+    const cur=a[l.stat];
+    if(cur>=l.line){ic='🟢';tx=' · hit with '+cur}
+    else{tx=' · '+cur+' of '+l.line;bar='<div class="pg"><i style="width:'+Math.min(100,Math.round(100*cur/l.line))+'%"></i></div>'}
+  }
+  return `<div style="margin-top:8px;${l.res===false?'color:var(--bad)':''}">${ic} ${l.name} ${l.stat} ${l.line}+ <span class="mu">$${(+l.odds).toFixed(2)}${tx}</span>${bar}</div>`;
+}
+function tagText(x){
+  const lv=LIVE[x.eid];
+  if(x.status==='pending'&&lv&&lv.state==='in'){
+    const hit=x.legs.filter(l=>{const a=lv.m[l.pid];return a&&!a.dnp&&a[l.stat]>=l.line}).length;
+    return hit===x.legs.length?'ALL HIT':'LIVE '+hit+'/'+x.legs.length;
+  }
+  return x.status.toUpperCase();
+}
+function gameLine(x){
+  const lv=LIVE[x.eid];
+  if(lv&&lv.state==='in')return '🔴 '+lv.detail+' · '+lv.score;
+  if(lv&&lv.state==='post'&&x.status==='pending')return 'Final · '+lv.score;
+  return fmt(x.start);
+}
+async function refreshLive(){
+  if(stage!==4||bv!=='bets'||document.hidden)return;
+  const ids=[...new Set(getBets().filter(x=>x.status==='pending'&&x.eid).map(x=>x.eid))];
+  if(!ids.length)return;
+  await Promise.all(ids.map(async id=>{try{LIVE[id]=await boxscore(id)}catch(e){log('Live failed: '+e.message)}}));
+  if(stage!==4)return;
+  const todo=ids.filter(id=>LIVE[id]&&LIVE[id].done&&!tried[id]);
+  if(todo.length){todo.forEach(id=>tried[id]=1);await settle();return}
+  drawBets();
+}
+function startLive(){clearInterval(liveT);refreshLive();liveT=setInterval(refreshLive,45000)}
+function stopLive(){clearInterval(liveT);liveT=null}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshLive()});
 loadGames();
 </script></body></html>
