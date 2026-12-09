@@ -113,6 +113,13 @@ main>section:not([hidden]){animation:enter .22s ease}
 <div id="toast"></div>
 <main>
 <div class="mu" id="sync" style="text-align:center;margin:0 0 6px"></div>
+<section id="s0">
+  <div id="hsum"></div>
+  <h2>Today's games</h2>
+  <div id="hgames"></div>
+  <h2>Hot streaks</h2>
+  <div id="hot"></div>
+</section>
 <section id="s1">
   <div class="date"><button class="ic" onclick="shift(-1)">‹</button><input type="date" id="date" onchange="loadGames()"><button class="ic" onclick="shift(1)">›</button></div>
   <div class="mu" style="text-align:center;margin-top:6px">Australian date and time (AEST/AEDT). Tap a game.</div>
@@ -157,6 +164,7 @@ main>section:not([hidden]){animation:enter .22s ease}
 <div id="bar" style="display:none"><span class="mu" id="cnt">0 priced</span><select id="nm" title="Number of multis"><option value="1">1 multi</option><option value="2">2 multis</option><option value="3">3 multis</option><option value="4">4 multis</option><option value="5">5 multis</option></select><button onclick="build()">Build</button></div>
 <div id="sheet" hidden onclick="if(event.target===this)this.hidden=true"><div id="slip"></div></div>
 <nav id="tb">
+<button data-t="home" onclick="tabTo('home')"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg><span>Home</span></button>
 <button data-t="picks" onclick="tabTo('picks')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg><span>Picks</span></button>
 <button data-t="bets" onclick="tabTo('bets')"><svg viewBox="0 0 24 24"><path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg><span>Bets</span></button>
 <button data-t="stats" onclick="tabTo('stats')"><svg viewBox="0 0 24 24"><path d="M5 20V11M12 20V4M19 20v-7"/></svg><span>Stats</span></button>
@@ -173,11 +181,12 @@ const RANGES={PTS:[10,25],AST:[2,8],REB:[2,8],'3PM':[1,3]};
 let stage=1,teams=[],out=new Set(),cands=[],stat='PTS',minWo=3,minMin=0,dg={n:0,short:0,mins:0};
 
 function go(n){
-  stage=n;if(n!==4)stopLive();if(n<4)pickStage=n;
-  ['s1','s2','s3','s4','s5'].forEach((id,i)=>$(id).hidden=i+1!==n);
-  $('back').hidden=n===1||n>=4;$('rf').hidden=n!==1;
+  stage=n;if(n!==4)stopLive();if(n>=1&&n<4)pickStage=n;
+  ['s0','s1','s2','s3','s4','s5'].forEach((id,i)=>$(id).hidden=i!==n);
+  $('back').hidden=n<=1||n>=4;$('rf').hidden=n!==1;
   $('bar').style.display=n===3?'flex':'none';
   $('ttl').textContent=n===4?(bv==='stats'?'Stats':'Bets'):TTL[n];
+  if(n===0)drawHome();
   if(n===5)drawSettings();
   tabHl();scrollTo(0,0);
   if(n===3)center();
@@ -188,14 +197,16 @@ const fmt=iso=>iso?new Intl.DateTimeFormat('en-AU',{timeZone:AU,weekday:'short',
 $('date').value=auDay(new Date());
 function shift(n){const d=new Date($('date').value+'T12:00:00');d.setDate(d.getDate()+n);$('date').value=d.toISOString().slice(0,10);loadGames()}
 
-async function loadGames(){
-  $('games').innerHTML='<div class="card mu"><span class="spin"></span>Loading games…</div>';
-  try{
-    const day=$('date').value;
+async function fetchGames(day){
     const prev=new Date(new Date(day+'T12:00:00Z').getTime()-864e5).toISOString().slice(0,10);
     const res=await Promise.all([prev,day].map(x=>J(B+'/scoreboard?dates='+x.replace(/-/g,''))));
     const seen=new Set();
-    const ev=res.flatMap(r=>r.events||[]).filter(e=>{if(seen.has(e.id))return false;seen.add(e.id);return auDay(new Date(e.date))===day}).sort((x,y)=>new Date(x.date)-new Date(y.date));
+    return res.flatMap(r=>r.events||[]).filter(e=>{if(seen.has(e.id))return false;seen.add(e.id);return auDay(new Date(e.date))===day}).sort((x,y)=>new Date(x.date)-new Date(y.date));
+}
+async function loadGames(){
+  $('games').innerHTML='<div class="card mu"><span class="spin"></span>Loading games…</div>';
+  try{
+    const ev=await fetchGames($('date').value);
     $('games').innerHTML=ev.length?'':'<div class="card mu">No games start on this date in Australian time.</div>';
     ev.forEach(e=>{
       const t=e.competitions[0].competitors.map(c=>({id:c.team.id,abbr:c.team.abbreviation,name:c.team.displayName}));
@@ -565,21 +576,91 @@ function startLive(){clearInterval(liveT);refreshLive();liveT=setInterval(refres
 function stopLive(){clearInterval(liveT);liveT=null}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshLive()});
 let pickStage=1;
-const TTL={1:'Games',2:"Who's out",3:'Legs',5:'Settings'};
+const TTL={0:'Home',1:'Games',2:"Who's out",3:'Legs',5:'Settings'};
 function tabTo(t){
   $('sync').textContent='';
-  if(t==='picks')go(pickStage);
+  if(t==='home')go(0);
+  else if(t==='picks')go(pickStage);
   else if(t==='set')go(5);
   else{bv=t==='stats'?'stats':'bets';showBets()}
 }
 function tabHl(){
-  const t=stage<4?'picks':stage===4?(bv==='stats'?'stats':'bets'):'set';
+  const t=stage===0?'home':stage<4?'picks':stage===4?(bv==='stats'?'stats':'bets'):'set';
   document.querySelectorAll('#tb button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
 }
 function drawSettings(){
   let k='',u='';try{k=localStorage.getItem('oak')||'';u=localStorage.getItem('shu')||''}catch(e){}
   $('kst').textContent=k?'Saved ✓':'Not set';$('sst').textContent=u?'Connected ✓':'Not connected';
 }
-go(1);
+let HG=null,hotN=10,hotStat='PTS';
+const gTeams=e=>e.competitions[0].competitors.map(c=>({id:c.team.id,abbr:c.team.abbreviation,name:c.team.displayName}));
+async function drawHome(){
+  const b=getBets(),won=b.filter(x=>x.status==='won'),lost=b.filter(x=>x.status==='lost');
+  const sett=[...won,...lost],staked=sett.reduce((a,x)=>a+x.stake,0);
+  const pl=sett.reduce((a,x)=>a+(x.status==='won'?x.stake*(x.odds-1):-x.stake),0);
+  const roi=staked?pl/staked*100:0,pend=b.filter(x=>x.status==='pending').length;
+  $('hsum').innerHTML=`<div class="card"><div class="row"><span><div class="mu">Profit / loss</div><div class="total" style="${pl<0?'color:var(--bad)':''}">${pl<0?'-':''}$${Math.abs(pl).toFixed(2)}</div></span><span style="text-align:right"><div><b>ROI ${roi.toFixed(1)}%</b></div><div class="mu">${won.length} won · ${lost.length} lost</div><button class="chip" style="margin-top:6px" onclick="tabTo('bets')">${pend} pending ›</button></span></div></div>`;
+  drawHot();
+  const day=auDay(new Date());
+  if(!HG||HG.day!==day){
+    $('hgames').innerHTML='<div class="card mu"><span class="spin"></span>Loading today\'s games…</div>';
+    try{HG={day,ev:await fetchGames(day)}}catch(e){$('hgames').innerHTML='<div class="card mu">Could not load games.</div>';log('Home games failed: '+e.message);return}
+  }
+  $('hgames').innerHTML=HG.ev.length?`<div class="card list">${HG.ev.map((e,i)=>{const st=e.status.type;return `<button class="li" onclick="homeGame(${i})"><span><b>${e.shortName}</b><br><span class="mu">${fmt(e.date)}${st.completed?' · Final':st.state==='in'?' · Live':''}</span></span><span class="mu">›</span></button>`}).join('')}</div>`:'<div class="card mu">No games start today in Australian time.</div>';
+}
+function homeGame(i){const e=HG.ev[i];pickGame(gTeams(e),e.shortName,e.id,e.date)}
+function hotData(){try{const d=JSON.parse(localStorage.getItem('hot')||'null');return d&&d.day===auDay(new Date())?d:null}catch(e){return null}}
+function hotRows(d){
+  const rows=[],[lo,hi]=RANGES[hotStat];
+  d.players.forEach(p=>{
+    const v=p.v[hotStat];if(!v)return;
+    for(let t=hi;t>=lo;t--){
+      let k=0;while(k<v.length&&v[k]>=t)k++;
+      if(k>=hotN){const seg=v.slice(0,k);rows.push({p,t,k,avg:seg.reduce((a,b)=>a+b,0)/k,low:Math.min(...seg)});break}
+    }
+  });
+  return rows.sort((a,b)=>b.k-a.k||b.t-a.t||b.low-a.low).slice(0,40);
+}
+function drawHot(){
+  const d=hotData();
+  let h=`<div class="row" style="margin:0 2px 8px"><span class="mu">${d?'Updated '+new Date(d.ts).toLocaleTimeString('en-AU',{hour:'numeric',minute:'2-digit'}):''}</span><button class="chip" onclick="scanHot()">${d?'Rescan':'Scan today\'s games'}</button></div><div id="hotmsg" class="mu" style="margin:0 2px 8px"></div>`;
+  if(!d){$('hot').innerHTML=h+'<div class="card mu">Scan to find players who have cleared a line game after game, across every game today. It checks each player, so it can take a minute or so.</div>';return}
+  h+=`<div class="mu" style="margin:0 2px 6px">Games in a row</div><div class="seg" style="max-width:none;margin-bottom:8px">${[5,7,10,15].map(n=>`<button class="${n===hotN?'on':''}" onclick="hotN=${n};drawHot()">${n}+</button>`).join('')}</div>`;
+  h+=`<div class="tabs">${['PTS','AST','REB','3PM'].map(s=>`<button class="${s===hotStat?'on':''}" onclick="hotStat='${s}';drawHot()">${s}</button>`).join('')}</div>`;
+  const rows=hotRows(d);
+  h+=rows.length?`<div class="card list">${rows.map(r=>`<button class="li" onclick="hotGame(${r.p.gi})"><span><b>${r.p.name}</b> <span class="tag">${r.p.team}</span><br><span class="mu">${hotStat} ${r.t}+ · avg ${r.avg.toFixed(1)} · low ${r.low} · vs ${r.p.opp}</span></span><span class="tag" style="background:var(--ok);color:#fff;white-space:nowrap">${r.k>=20?'20+':r.k} in a row</span></button>`).join('')}</div>`:`<div class="card mu">Nobody has cleared a ${hotStat} line ${hotN} games running. Try a shorter streak.</div>`;
+  h+='<div class="mu" style="margin:6px 4px">Streaks count games played this season (up to 20) and show the highest line each player has cleared in a row. Players ESPN lists as out are left out. Tap a player to open his game.</div>';
+  $('hot').innerHTML=h;
+}
+function hotGame(gi){const d=hotData();if(!d)return;const g=d.games[gi];pickGame(g.t,g.name,g.eid,g.start)}
+async function scanHot(){
+  const msg=$('hotmsg'),day=auDay(new Date());
+  msg.innerHTML='<span class="spin"></span>Finding games…';
+  try{
+    const ev=(await fetchGames(day)).filter(e=>!e.status.type.completed);
+    if(!ev.length){msg.textContent='No games left to scan today.';return}
+    const inj=new Set();
+    try{(await J(B+'/injuries')).injuries.forEach(tm=>tm.injuries.forEach(i=>{if(/out/i.test(i.status||''))inj.add(String(i.athlete&&i.athlete.id))}))}catch(e){log('Injuries failed: '+e.message)}
+    const games=[],todo=[];
+    for(const e of ev){
+      const t=gTeams(e),gi=games.push({eid:e.id,start:e.date,name:e.shortName,t})-1;
+      msg.innerHTML='<span class="spin"></span>Loading rosters… '+(gi+1)+'/'+ev.length;
+      const rs=await Promise.all(t.map(x=>J(`${B}/teams/${x.id}/roster`)));
+      rs.forEach((r,k)=>(r.athletes||[]).forEach(a=>{if(!inj.has(String(a.id)))todo.push({id:String(a.id),name:a.displayName,team:t[k].abbr,opp:t[1-k].abbr,gi})}));
+    }
+    let done=0;const players=[];
+    await pool(todo,async p=>{
+      try{
+        const lg=parse(await J(G+p.id+'/gamelog'));
+        const m=lg.slice(0,20);
+        if(m.length>=5&&m.reduce((a,g)=>a+g.MIN,0)/m.length>=12)players.push({name:p.name,team:p.team,opp:p.opp,gi:p.gi,v:{PTS:m.map(g=>g.PTS),AST:m.map(g=>g.AST),REB:m.map(g=>g.REB),'3PM':m.map(g=>g['3PM'])}});
+      }catch(e){log('Scan skipped '+p.name)}
+      done++;if(done%5===0)msg.innerHTML='<span class="spin"></span>Checking players… '+done+'/'+todo.length;
+    },8);
+    try{localStorage.setItem('hot',JSON.stringify({day,ts:Date.now(),games,players}))}catch(e){toast('Could not save scan: '+e.message)}
+    drawHot();
+  }catch(e){msg.textContent='';toast('Scan failed: '+e.message)}
+}
+go(0);
 loadGames();
 </script></body></html>
