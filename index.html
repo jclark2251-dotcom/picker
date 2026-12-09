@@ -2,7 +2,11 @@
 <html lang="en-AU"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="theme-color" content="#0e1116">
+<meta name="theme-color" content="#f4f5f9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0e14" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Leg Picker">
+<link rel="apple-touch-icon" href="icon.png">
 <title>Leg Picker</title>
 <style>
 :root{color-scheme:light dark;--bg:#f4f5f9;--card:#fff;--tx:#0f1420;--mu:#667085;--ac:#ff5a1f;--ac2:#fff0e8;--ok:#0e9f6e;--bad:#e5484d;--bd:#e6e9f0;--sh:0 1px 2px rgba(16,24,40,.05),0 6px 20px rgba(16,24,40,.06);--r:18px}
@@ -79,10 +83,36 @@ details{margin:26px 0}summary{color:var(--mu);font-size:14px}
 @media(min-width:720px){.top,main{max-width:780px}main{padding-top:22px}.card{padding:18px}}
 @media(max-width:360px){main{padding:12px}.chip{padding:8px 12px;font-size:14px}.total{font-size:30px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation-duration:2s!important}}
+
+/* app shell */
+:root{--tab:58px}
+html,body{overscroll-behavior-y:none}
+body{padding-bottom:calc(var(--tab) + env(safe-area-inset-bottom) + 96px);-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+input,textarea,#log{-webkit-user-select:text;user-select:text}
+button{touch-action:manipulation}
+header{background:var(--bg);-webkit-backdrop-filter:none;backdrop-filter:none;border-bottom:0;padding-bottom:4px}
+h1{font-size:28px;font-weight:800;letter-spacing:-.025em;margin:0;flex:1}
+#back{font-size:26px;line-height:1}
+#tb{position:fixed;left:0;right:0;bottom:0;z-index:8;display:flex;justify-content:space-around;height:calc(var(--tab) + env(safe-area-inset-bottom));padding:6px 8px 0;background:color-mix(in srgb,var(--card) 88%,transparent);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-top:1px solid var(--bd)}
+#tb button{flex:1;max-width:120px;height:46px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border:0;background:none;color:var(--mu);font-size:11px;font-weight:600;padding:0}
+#tb button.on{color:var(--ac)}
+#tb svg{width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+#bar{bottom:calc(var(--tab) + env(safe-area-inset-bottom));padding:10px 16px}
+#vt{display:none}
+.list{padding:0;overflow:hidden}
+.li{display:flex;width:100%;justify-content:space-between;align-items:center;padding:16px;border:0;background:none;color:var(--tx);font-size:16px;text-align:left}
+.li+.li{border-top:1px solid var(--bd)}
+.li:active{background:var(--bg)}
+main>section:not([hidden]){animation:enter .22s ease}
+@keyframes enter{from{opacity:0;transform:translateY(10px)}}
+#sheet>div{animation:up .28s cubic-bezier(.2,.8,.2,1)}
+@keyframes up{from{transform:translateY(60px);opacity:0}}
+@media(prefers-reduced-motion:reduce){main>section,#sheet>div{animation:none!important}}
 </style></head><body>
-<header><div class="top"><button class="ic" id="back" onclick="back()" hidden>←</button><div class="logo">🏀</div><h1>Leg <b>Picker</b></h1><button class="ic" onclick="showBets()">📋</button><button class="ic" onclick="cfg()">⚙</button><button class="ic" onclick="location.reload()">↻</button></div></header>
+<header><div class="top"><button class="ic" id="back" onclick="back()" hidden aria-label="Back">‹</button><h1 id="ttl">Games</h1><button class="ic" id="rf" onclick="loadGames()" aria-label="Refresh games">↻</button></div></header>
 <div id="toast"></div>
 <main>
+<div class="mu" id="sync" style="text-align:center;margin:0 0 6px"></div>
 <section id="s1">
   <div class="date"><button class="ic" onclick="shift(-1)">‹</button><input type="date" id="date" onchange="loadGames()"><button class="ic" onclick="shift(1)">›</button></div>
   <div class="mu" style="text-align:center;margin-top:6px">Australian date and time (AEST/AEDT). Tap a game.</div>
@@ -109,16 +139,29 @@ details{margin:26px 0}summary{color:var(--mu);font-size:14px}
   <div id="sum"></div>
   <div class="seg" id="vt" style="max-width:none;margin:0 0 4px"></div>
   <button class="big" onclick="settle()">Check results</button>
-  <div class="lines" style="justify-content:center"><button onclick="sync(false)">Sync</button><button onclick="sheetCfg()">Sheet setup</button><button onclick="backup()">Copy backup</button><button onclick="restore()">Restore</button></div>
-  <div class="mu" id="sync" style="text-align:center;margin:6px 0"></div>
   <div class="mu" style="text-align:center">Results are read from ESPN a few hours after the game. Tap Won or Lost on a bet to set it yourself.</div>
   <div id="bets"></div>
   <div id="stats" hidden></div>
+</section>
+<section id="s5" hidden>
+  <h2>Odds</h2>
+  <div class="card list"><button class="li" onclick="cfg()"><span>Odds API key</span><span class="mu" id="kst">Not set</span></button></div>
+  <h2>Sync across devices</h2>
+  <div class="card list"><button class="li" onclick="sheetCfg()"><span>Google Sheet</span><span class="mu" id="sst">Not connected</span></button><button class="li" onclick="sync(false)"><span>Sync now</span><span class="mu">›</span></button></div>
+  <h2>Your data</h2>
+  <div class="card list"><button class="li" onclick="backup()"><span>Copy backup</span><span class="mu">›</span></button><button class="li" onclick="restore()"><span>Restore from backup</span><span class="mu">›</span></button></div>
+  <div class="mu" style="text-align:center;margin-top:18px">Leg Picker · your bets stay on this phone</div>
 </section>
 <details><summary>Debug log</summary><div id="log"></div></details>
 </main>
 <div id="bar" style="display:none"><span class="mu" id="cnt">0 priced</span><select id="nm" title="Number of multis"><option value="1">1 multi</option><option value="2">2 multis</option><option value="3">3 multis</option><option value="4">4 multis</option><option value="5">5 multis</option></select><button onclick="build()">Build</button></div>
 <div id="sheet" hidden onclick="if(event.target===this)this.hidden=true"><div id="slip"></div></div>
+<nav id="tb">
+<button data-t="picks" onclick="tabTo('picks')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg><span>Picks</span></button>
+<button data-t="bets" onclick="tabTo('bets')"><svg viewBox="0 0 24 24"><path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg><span>Bets</span></button>
+<button data-t="stats" onclick="tabTo('stats')"><svg viewBox="0 0 24 24"><path d="M5 20V11M12 20V4M19 20v-7"/></svg><span>Stats</span></button>
+<button data-t="set" onclick="tabTo('set')"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg><span>Settings</span></button>
+</nav>
 <script>
 const B='https://site.api.espn.com/apis/site/v2/sports/basketball/nba';
 const G='https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/athletes/';
@@ -129,7 +172,16 @@ const J=async u=>{const r=await fetch(u);if(!r.ok)throw new Error(r.status+' '+u
 const RANGES={PTS:[10,25],AST:[2,8],REB:[2,8],'3PM':[1,3]};
 let stage=1,teams=[],out=new Set(),cands=[],stat='PTS',minWo=3,minMin=0,dg={n:0,short:0,mins:0};
 
-function go(n){stage=n;if(n!==4)stopLive();['s1','s2','s3','s4'].forEach((id,i)=>$(id).hidden=i+1!==n);$('back').hidden=n===1;$('bar').style.display=n===3?'flex':'none';scrollTo(0,0)}
+function go(n){
+  stage=n;if(n!==4)stopLive();if(n<4)pickStage=n;
+  ['s1','s2','s3','s4','s5'].forEach((id,i)=>$(id).hidden=i+1!==n);
+  $('back').hidden=n===1||n>=4;$('rf').hidden=n!==1;
+  $('bar').style.display=n===3?'flex':'none';
+  $('ttl').textContent=n===4?(bv==='stats'?'Stats':'Bets'):TTL[n];
+  if(n===5)drawSettings();
+  tabHl();scrollTo(0,0);
+  if(n===3)center();
+}
 const AU='Australia/Sydney';
 const auDay=d=>new Intl.DateTimeFormat('en-CA',{timeZone:AU}).format(d);
 const fmt=iso=>iso?new Intl.DateTimeFormat('en-AU',{timeZone:AU,weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit',hour12:true,timeZoneName:'short'}).format(new Date(iso)):'';
@@ -280,7 +332,7 @@ let ODDS=null;
 const MK={PTS:'player_points_alternate',AST:'player_assists_alternate',REB:'player_rebounds_alternate','3PM':'player_threes_alternate'};
 const nm=s=>String(s).toLowerCase().normalize('NFD').replace(/[^a-z ]/g,'').replace(/ (jr|sr|ii|iii|iv)$/,'').trim();
 function cfg(){
-  try{const k=prompt('Paste your Odds API key (stays on this phone only)',localStorage.getItem('oak')||'');if(k!==null)localStorage.setItem('oak',k.trim())}catch(e){toast('Could not save key: '+e.message)}
+  try{const k=prompt('Paste your Odds API key (stays on this phone only)',localStorage.getItem('oak')||'');if(k!==null)localStorage.setItem('oak',k.trim());drawSettings()}catch(e){toast('Could not save key: '+e.message)}
 }
 async function getOdds(){
   let key='';try{key=localStorage.getItem('oak')||''}catch(e){}
@@ -405,7 +457,7 @@ function sheetCfg(){
   try{
     const u=prompt('Paste your Google Apps Script web app URL',SH().u);if(u===null)return;
     const t=prompt('Secret word (must match the one in your script)',SH().t);if(t===null)return;
-    localStorage.setItem('shu',u.trim());localStorage.setItem('sht',t.trim());sync(false);
+    localStorage.setItem('shu',u.trim());localStorage.setItem('sht',t.trim());drawSettings();sync(false);
   }catch(e){toast(e.message)}
 }
 const merge=(a,b)=>{const m={};[...a,...b].forEach(x=>{const o=m[x.id];if(!o||(x.upd||0)>(o.upd||0))m[x.id]=x});return Object.values(m).sort((p,q)=>q.id-p.id)};
@@ -449,6 +501,7 @@ function histTag(c){
   return `<div class="nums"><span class="tag" style="${bad?'background:var(--bad);color:#fff':good?'background:var(--ok);color:#fff':''}">${bad?'Careful: ':''}You have hit ${h.w} of ${h.n} (${r}%) on his ${c.stat}</span></div>`;
 }
 function viewSwitch(){
+  if(stage===4){$('ttl').textContent=bv==='stats'?'Stats':'Bets';tabHl()}
   $('vt').innerHTML=[['bets','Bets'],['stats','Stats']].map(([k,t])=>`<button class="${bv===k?'on':''}" onclick="bv='${k}';drawBets()">${t}</button>`).join('');
   $('bets').hidden=bv!=='bets';$('stats').hidden=bv!=='stats';
   if(bv==='stats')drawStats();
@@ -511,5 +564,22 @@ async function refreshLive(){
 function startLive(){clearInterval(liveT);refreshLive();liveT=setInterval(refreshLive,45000)}
 function stopLive(){clearInterval(liveT);liveT=null}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshLive()});
+let pickStage=1;
+const TTL={1:'Games',2:"Who's out",3:'Legs',5:'Settings'};
+function tabTo(t){
+  $('sync').textContent='';
+  if(t==='picks')go(pickStage);
+  else if(t==='set')go(5);
+  else{bv=t==='stats'?'stats':'bets';showBets()}
+}
+function tabHl(){
+  const t=stage<4?'picks':stage===4?(bv==='stats'?'stats':'bets'):'set';
+  document.querySelectorAll('#tb button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
+}
+function drawSettings(){
+  let k='',u='';try{k=localStorage.getItem('oak')||'';u=localStorage.getItem('shu')||''}catch(e){}
+  $('kst').textContent=k?'Saved ✓':'Not set';$('sst').textContent=u?'Connected ✓':'Not connected';
+}
+go(1);
 loadGames();
 </script></body></html>
