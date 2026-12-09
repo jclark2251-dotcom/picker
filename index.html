@@ -105,11 +105,13 @@ details{margin:26px 0}summary{color:var(--mu);font-size:14px}
 </section>
 <section id="s4" hidden>
   <div id="sum"></div>
+  <div class="seg" id="vt" style="max-width:none;margin:0 0 4px"></div>
   <button class="big" onclick="settle()">Check results</button>
   <div class="lines" style="justify-content:center"><button onclick="sync(false)">Sync</button><button onclick="sheetCfg()">Sheet setup</button><button onclick="backup()">Copy backup</button><button onclick="restore()">Restore</button></div>
   <div class="mu" id="sync" style="text-align:center;margin:6px 0"></div>
   <div class="mu" style="text-align:center">Results are read from ESPN a few hours after the game. Tap Won or Lost on a bet to set it yourself.</div>
   <div id="bets"></div>
+  <div id="stats" hidden></div>
 </section>
 <details><summary>Debug log</summary><div id="log"></div></details>
 </main>
@@ -213,14 +215,14 @@ async function analyse(){
   drawLegs();go(3);
 }
 
-function drawLegs(){
+function drawLegs(){HIST=hist();
   $('tabs').innerHTML=['PTS','AST','REB','3PM'].map(s=>`<button class="${s===stat?'on':''}" onclick="stat='${s}';drawLegs()">${s} (${cands.filter(c=>c.stat===s).length})</button>`).join('');
   const list=cands.filter(c=>c.stat===stat);
   $('legs').innerHTML=list.length?list.map(c=>{const i=cands.indexOf(c);return `<div class="card leg ${c.odds>=1.2?'priced':''}">
     <div class="row"><b>${c.name}</b><span class="tag">${c.team}</span></div>
     <div class="lines">${c.lines.map(l=>`<button class="${l===c.sel?'on':''}" onclick="cands[${i}].sel=${l};if(cands[${i}].prices)cands[${i}].odds=cands[${i}].prices[${l}]||0;drawLegs()">${l}+</button>`).join('')}</div>
     <div class="nums">Last 5 ${c.n.map(v=>`<i>${v}</i>`).join('')}</div>
-    ${c.woOn?`<div class="nums">Out (${c.w.length}) ${c.w.map(v=>`<i>${v}</i>`).join('')}${c.small?` <span class="tag">${c.w.length?'small sample':'no games with them out'}</span>`:''}</div>`:''}
+    ${c.woOn?`<div class="nums">Out (${c.w.length}) ${c.w.map(v=>`<i>${v}</i>`).join('')}${c.small?` <span class="tag">${c.w.length?'small sample':'no games with them out'}</span>`:''}</div>`:''}${histTag(c)}
     <input class="odds" type="number" inputmode="decimal" step="0.01" placeholder="Sportsbet odds" value="${c.odds||''}" oninput="cands[${i}].odds=+this.value;cnt()" onchange="drawLegs()"></div>`}).join(''):emptyMsg();
   cnt();center();
 }
@@ -338,6 +340,7 @@ function drawBets(){
     ${x.legs.map(l=>`<div style="margin-top:6px">${l.res===true?'✅':l.res===false?'❌':'⏳'} ${l.name} ${l.stat} ${l.line}+ <span class="mu">$${(+l.odds).toFixed(2)}</span></div>`).join('')}
     <div class="mu" style="margin-top:8px">$${x.stake.toFixed(2)} stake at $${(+x.odds).toFixed(2)}</div>
     <div class="lines"><button onclick="mark(${x.id},'won')">Won</button><button onclick="mark(${x.id},'lost')">Lost</button><button onclick="mark(${x.id},'pending')">Pending</button><button onclick="editBet(${x.id})">Edit</button><button onclick="del(${x.id})">Delete</button></div></div>`).join(''):'<div class="card mu">No saved bets yet. Build a slip and tap Save this bet.</div>';
+  viewSwitch();
 }
 const mark=(id,st)=>update(id,x=>x.status=st);
 function editBet(id){
@@ -401,6 +404,43 @@ function restore(){
   const s=prompt('Paste your backup');if(!s)return;
   try{putAll(merge(JSON.parse(s),allBets()));drawBets();sync(true);$('sync').textContent='Backup restored.'}
   catch(e){toast('That is not a valid backup')}
+}
+let HIST=null,bv='bets';
+function hist(){
+  const H={};
+  getBets().forEach(x=>x.legs.forEach(l=>{
+    if(l.res!==true&&l.res!==false)return;
+    const h=H[l.pid+'|'+l.stat]||(H[l.pid+'|'+l.stat]={n:0,w:0});
+    h.n++;if(l.res)h.w++;
+  }));
+  return H;
+}
+function histTag(c){
+  const h=HIST&&HIST[c.pid+'|'+c.stat];if(!h)return '';
+  const r=Math.round(100*h.w/h.n),bad=h.n>=4&&r<50,good=h.n>=4&&r>=70;
+  return `<div class="nums"><span class="tag" style="${bad?'background:var(--bad);color:#fff':good?'background:var(--ok);color:#fff':''}">${bad?'Careful: ':''}You have hit ${h.w} of ${h.n} (${r}%) on his ${c.stat}</span></div>`;
+}
+function viewSwitch(){
+  $('vt').innerHTML=[['bets','Bets'],['stats','Stats']].map(([k,t])=>`<button class="${bv===k?'on':''}" onclick="bv='${k}';drawBets()">${t}</button>`).join('');
+  $('bets').hidden=bv!=='bets';$('stats').hidden=bv!=='stats';
+  if(bv==='stats')drawStats();
+}
+function drawStats(){
+  const legs=[];
+  getBets().forEach(x=>x.legs.forEach(l=>{if(l.res===true||l.res===false)legs.push(l)}));
+  if(!legs.length){$('stats').innerHTML='<div class="card mu">Stats appear once some of your legs have results. Tap Check results after your games.</div>';return}
+  const agg=a=>{const n=a.length,w=a.filter(l=>l.res).length,imp=a.reduce((t,l)=>t+1/l.odds,0)/n;return{n,w,r:w/n,edge:w/n-imp}};
+  const row=(label,a,flag)=>`<div class="row" style="padding:9px 0;border-top:1px solid var(--bd)"><span><b>${label}</b>${flag?` <span class="tag" style="background:var(--bad);color:#fff">${flag}</span>`:''}<br><span class="mu">${a.n} legs · ${a.w} hit</span></span><span style="text-align:right"><b>${Math.round(a.r*100)}%</b><br><span class="mu" style="color:var(--${a.edge>=0?'ok':'bad'})">${a.edge>=0?'+':''}${Math.round(a.edge*100)} vs odds</span></span></div>`;
+  const grp=(kf,lf)=>{const m={};legs.forEach(l=>{const k=kf(l);(m[k]||(m[k]=[])).push(l)});return Object.values(m).map(v=>({l:lf(v[0]),a:agg(v)}))};
+  const card=(t,body)=>`<div class="card"><div class="mu" style="text-transform:uppercase;letter-spacing:.06em;font-size:12px">${t}</div>${body}</div>`;
+  const band=l=>l.odds<1.4?'$1.20 to $1.39':l.odds<1.7?'$1.40 to $1.69':'$1.70 and over';
+  const players=grp(l=>l.pid+'|'+l.stat,l=>l.name+' · '+l.stat).filter(g=>g.a.n>=2).sort((a,b)=>b.a.n-a.a.n).slice(0,30);
+  $('stats').innerHTML=
+    card('All legs',row('Every settled leg',agg(legs)))+
+    card('By stat',grp(l=>l.stat,l=>l.stat).sort((a,b)=>b.a.n-a.a.n).map(g=>row(g.l,g.a)).join(''))+
+    card('By leg odds',grp(band,band).sort((a,b)=>a.l.localeCompare(b.l)).map(g=>row(g.l,g.a)).join(''))+
+    card('Players you have bet on twice or more',players.length?players.map(g=>row(g.l,g.a,g.a.n>=4&&g.a.edge<-0.1?'Avoid?':'')).join(''):'<div class="mu" style="margin-top:8px">Nothing yet. Players show here after 2 settled legs.</div>')+
+    '<div class="mu" style="margin:6px 4px">"vs odds" is your hit rate minus the chance the bookmaker odds imply. Above zero means you are beating the price. Small samples are noisy, so treat anything under about 20 legs as a hint, not a rule.</div>';
 }
 loadGames();
 </script></body></html>
