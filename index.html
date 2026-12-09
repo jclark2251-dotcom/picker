@@ -337,7 +337,7 @@ function drawBets(){
   const roi=staked?pl/staked*100:0;
   $('sum').innerHTML=`<div class="card"><div class="row"><span><div class="mu">Profit / loss</div><div class="total" style="${pl<0?'color:var(--bad)':''}">${pl<0?'-':''}$${Math.abs(pl).toFixed(2)}</div><div class="mu">$${staked.toFixed(2)} staked</div></span><span style="text-align:right"><div><b>ROI ${roi.toFixed(1)}%</b></div><div>${won.length} won · ${lost.length} lost</div><div class="mu">${sett.length?Math.round(100*won.length/sett.length):0}% strike · ${b.filter(x=>x.status==='pending').length} pending</div></span></div></div>`;
   $('bets').innerHTML=b.length?b.map(x=>`<div class="card"><div class="row"><b>${x.game}</b><span class="tag" style="${x.status==='won'?'background:var(--ok);color:#fff':x.status==='lost'?'background:var(--bad);color:#fff':''}">${x.status.toUpperCase()}</span></div><div class="mu">${fmt(x.start)}</div>
-    ${x.legs.map(l=>`<div style="margin-top:6px">${l.res===true?'✅':l.res===false?'❌':'⏳'} ${l.name} ${l.stat} ${l.line}+ <span class="mu">$${(+l.odds).toFixed(2)}</span></div>`).join('')}
+    ${x.legs.map(l=>`<div style="margin-top:6px;${l.res===false?'color:var(--bad)':''}">${l.res===true?'✅':l.res===false?'❌':l.res==='void'?'⚪':'⏳'} ${l.name} ${l.stat} ${l.line}+ <span class="mu">$${(+l.odds).toFixed(2)}${l.res==='void'?' · did not play':l.act!=null?' · got '+l.act:''}</span></div>`).join('')}
     <div class="mu" style="margin-top:8px">$${x.stake.toFixed(2)} stake at $${(+x.odds).toFixed(2)}</div>
     <div class="lines"><button onclick="mark(${x.id},'won')">Won</button><button onclick="mark(${x.id},'lost')">Lost</button><button onclick="mark(${x.id},'pending')">Pending</button><button onclick="editBet(${x.id})">Edit</button><button onclick="del(${x.id})">Delete</button></div></div>`).join(''):'<div class="card mu">No saved bets yet. Build a slip and tap Save this bet.</div>';
   viewSwitch();
@@ -350,26 +350,51 @@ function editBet(id){
   update(id,y=>{y.stake=+s||0;y.odds=+o||y.odds});
 }
 function del(id){if(confirm('Delete this bet?'))update(id,x=>x.del=true)}
+async function boxscore(eid){
+  const j=await J(B+'/summary?event='+eid);
+  const t=((((j.header||{}).competitions||[{}])[0].status)||{}).type||{};
+  const done=t.completed===true||t.state==='post';
+  const m={};
+  ((j.boxscore||{}).players||[]).forEach(tm=>{
+    const st=(tm.statistics||[])[0];if(!st)return;
+    const L=st.labels||[],ix=k=>L.indexOf(k);
+    (st.athletes||[]).forEach(a=>{
+      const x=a.stats||[];
+      m[String((a.athlete||{}).id)]={dnp:!x.length||a.didNotPlay===true,PTS:+x[ix('PTS')]||0,AST:+x[ix('AST')]||0,REB:+x[ix('REB')]||0,'3PM':parseInt(String(x[ix('3PT')]).split('-')[0])||0};
+    });
+  });
+  return{done,m};
+}
 async function settle(){
-  const b=allBets(),cache={};let n=0;
-  $('sync').innerHTML='<span class="spin"></span>Checking results…';
-  for(const x of b){
-    if(x.del||x.status!=='pending'||!x.start||Date.now()<new Date(x.start).getTime()+3.5*36e5)continue;
-    for(const l of x.legs){
-      if(l.res!==null)continue;
-      try{
-        const lg=cache[l.pid]||(cache[l.pid]=parse(await J(G+l.pid+'/gamelog')));
-        const g=lg.find(z=>z.id===String(x.eid));
-        if(g){l.res=g[l.stat]>=l.line;n++;x.upd=Date.now()}
-      }catch(e){log('Settle failed: '+l.name)}
-    }
-    const st=x.status;
-    if(x.legs.some(l=>l.res===false))x.status='lost';
-    else if(x.legs.every(l=>l.res===true))x.status='won';
-    if(x.status!==st)x.upd=Date.now();
+  const b=allBets(),box={},msg=$('sync');
+  const pend=b.filter(x=>!x.del&&x.status==='pending');
+  if(!pend.length){msg.textContent='No pending bets to check.';return}
+  msg.innerHTML='<span class="spin"></span>Checking results…';
+  let won=0,lost=0,voided=0,notFinal=0,noId=0,failed=0;
+  for(const x of pend){
+    if(!x.eid){noId++;continue}
+    try{
+      const bx=box[x.eid]||(box[x.eid]=await boxscore(x.eid));
+      if(!bx.done){notFinal++;continue}
+      x.legs.forEach(l=>{
+        const a=bx.m[l.pid];
+        if(!a||a.dnp){l.res='void';l.act=null}
+        else{l.act=a[l.stat];l.res=a[l.stat]>=l.line}
+      });
+      const live=x.legs.filter(l=>l.res!=='void');
+      x.status=live.some(l=>l.res===false)?'lost':!live.length?'void':'won';
+      x.upd=Date.now();
+      if(x.status==='won')won++;else if(x.status==='lost')lost++;else voided++;
+    }catch(e){failed++;log('Settle failed for '+x.game+': '+e.message);if(failed===1)toast('Could not read results: '+e.message)}
   }
   putAll(b);drawBets();
-  $('sync').textContent=n+' leg results found. Anything still ⏳ has no data yet, or the player did not play, so mark it yourself.';
+  const parts=[];
+  if(won||lost||voided)parts.push('Settled '+(won+lost+voided)+': '+won+' won, '+lost+' lost'+(voided?', '+voided+' void':'')+'.');
+  if(notFinal)parts.push(notFinal+' bet'+(notFinal>1?'s are':' is')+' waiting for the game to finish.');
+  if(noId)parts.push(noId+' older bet'+(noId>1?'s':'')+' cannot be checked automatically. Tap Won or Lost.');
+  if(failed)parts.push(failed+' could not be read from ESPN. See the debug log.');
+  if(b.some(x=>x.legs.some(l=>l.res==='void')&&x.status==='won'))parts.push('A bet with a void leg pays a different price, so tap Edit to set the real odds.');
+  msg.textContent=parts.join(' ')||'Nothing changed.';
   sync(true);
 }
 const SH=()=>{try{return{u:localStorage.getItem('shu')||'',t:localStorage.getItem('sht')||''}}catch(e){return{u:'',t:''}}};
