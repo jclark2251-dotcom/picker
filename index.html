@@ -90,6 +90,7 @@ details{margin:26px 0}summary{color:var(--mu);font-size:14px}
 .chip.pk{padding:6px 12px;font-size:14px}
 .chip.pk.on{background:var(--ac);border-color:var(--ac);color:#fff}
 #bn{position:fixed;left:14px;right:14px;max-width:520px;margin:auto;top:calc(10px + env(safe-area-inset-top));z-index:30;color:#fff;border-radius:16px;padding:12px 14px;display:none;box-shadow:0 8px 24px #0005;animation:enter .25s}
+#ctxbox .chip{padding:6px 11px;font-size:14px}
 /* app shell */
 :root{--tab:58px}
 html,body{overscroll-behavior-y:none}
@@ -122,6 +123,7 @@ main>section:not([hidden]){animation:enter .22s ease}
 <div class="mu" id="sync" style="text-align:center;margin:0 0 6px"></div>
 <section id="s0">
   <div id="hsum"></div>
+  <div id="hweek"></div>
   <h2>Today's games</h2>
   <div id="hgames"></div>
   <h2>Hot streaks</h2>
@@ -163,7 +165,7 @@ main>section:not([hidden]){animation:enter .22s ease}
   <h2>Odds</h2>
   <div class="card list"><button class="li" onclick="cfg()"><span>Odds API key</span><span class="mu" id="kst">Not set</span></button></div>
   <h2>Smart features</h2>
-  <div class="card list"><button class="li" onclick="togLearn()"><span>Skip legs my history says to avoid</span><span class="mu" id="lst">On</span></button><button class="li" onclick="togAlerts()"><span>In-app alerts and sound</span><span class="mu" id="ast">On</span></button><button class="li" onclick="askNotify()"><span>Phone notifications</span><span class="mu" id="nst">Off</span></button></div>
+  <div class="card list"><button class="li" onclick="togLearn()"><span>Skip legs my history says to avoid</span><span class="mu" id="lst">On</span></button><button class="li" onclick="togAlerts()"><span>In-app alerts and sound</span><span class="mu" id="ast">On</span></button><button class="li" onclick="cfgNtfy()"><span>Lock-screen alerts (ntfy)</span><span class="mu" id="ntf">Not set</span></button><button class="li" onclick="askNotify()"><span>Phone notifications</span><span class="mu" id="nst">Off</span></button></div>
   <div class="mu" style="margin:6px 4px">Alerts only fire while the app is open. iPhone pauses web apps in the background.</div>
   <h2>Bankroll</h2>
   <div class="card list"><button class="li" onclick="cfgBank()"><span>Starting bankroll</span><span class="mu" id="bst">Not set</span></button><button class="li" onclick="cfgPct()"><span>Stake per game</span><span class="mu" id="pst">2% of balance</span></button></div>
@@ -569,7 +571,7 @@ function drawStats(){
   const extra=kl.length?card('By streak length',byIdx(ki,KL).map(g=>row(g.l,g.a)).join(''))+card('By margin',byIdx(mi,ML).map(g=>row(g.l,g.a)).join(''))+'<div class="mu" style="margin:0 4px 8px">Based on '+kl.length+' settled legs saved with streak and margin data.</div>':card('Streak and margin','<div class="mu" style="margin-top:8px">This fills in once bets saved after this update are settled. It will show whether longer streaks and bigger margins really win more for you.</div>');
   const players=grp(l=>l.pid+'|'+l.stat,l=>l.name+' · '+l.stat).filter(g=>g.a.n>=2).sort((a,b)=>b.a.n-a.a.n).slice(0,30);
   $('stats').innerHTML=
-    card('All legs',row('Every settled leg',agg(legs)))+card('What your results suggest',sugHtml())+priceCard()+
+    balanceCard()+card('All legs',row('Every settled leg',agg(legs)))+card('What your results suggest',sugHtml())+priceCard()+
     card('By stat',grp(l=>l.stat,l=>l.stat).sort((a,b)=>b.a.n-a.a.n).map(g=>row(g.l,g.a)).join(''))+
     card('By leg odds',grp(band,band).sort((a,b)=>a.l.localeCompare(b.l)).map(g=>row(g.l,g.a)).join(''))+extra+
     card('Players you have bet on twice or more',players.length?players.map(g=>row(g.l,g.a,g.a.n>=4&&g.a.edge<-0.1?'Avoid?':'')).join(''):'<div class="mu" style="margin-top:8px">Nothing yet. Players show here after 2 settled legs.</div>')+
@@ -632,7 +634,7 @@ function tabHl(){
 }
 function drawSettings(){
   let k='',u='';try{k=localStorage.getItem('oak')||'';u=localStorage.getItem('shu')||''}catch(e){}
-  $('kst').textContent=k?'Saved ✓':'Not set';$('bst').textContent=bank()?'$'+bank().toFixed(2):'Not set';$('pst').textContent=pct()+'% of balance';$('lst').textContent=learnOn()?'On':'Off';$('ast').textContent=alertsOn()?'On':'Off';$('nst').textContent='Notification' in window?(Notification.permission==='granted'?'Allowed':Notification.permission==='denied'?'Blocked':'Tap to allow'):'Not supported';$('sst').textContent=u?'Connected ✓':'Not connected';
+  $('kst').textContent=k?'Saved ✓':'Not set';$('bst').textContent=bank()?'$'+bank().toFixed(2):'Not set';$('pst').textContent=pct()+'% of balance';$('lst').textContent=learnOn()?'On':'Off';try{$('ntf').textContent=localStorage.getItem('ntfy')?'Set ✓':'Not set'}catch(e){}$('ast').textContent=alertsOn()?'On':'Off';$('nst').textContent='Notification' in window?(Notification.permission==='granted'?'Allowed':Notification.permission==='denied'?'Blocked':'Tap to allow'):'Not supported';$('sst').textContent=u?'Connected ✓':'Not connected';
 }
 let HG=null,hotN=10,hotStat='PTS',hotOnly=false;
 function streakOf(c){let k=0;const v=c.v||[];while(k<v.length&&v[k]>=c.sel)k++;return k}
@@ -645,7 +647,8 @@ async function drawHome(){
   const roi=staked?pl/staked*100:0,pend=b.filter(x=>x.status==='pending').length;
   $('hsum').innerHTML=`<div class="card"><div class="row"><span><div class="mu">Profit / loss</div><div class="total" style="${pl<0?'color:var(--bad)':''}">${pl<0?'-':''}$${Math.abs(pl).toFixed(2)}</div></span><span style="text-align:right"><div><b>ROI ${roi.toFixed(1)}%</b></div><div class="mu">${won.length} won · ${lost.length} lost</div><button class="chip" style="margin-top:6px" onclick="tabTo('bets')">${pend} pending ›</button></span></div></div>`;
   {const mn=money();$('hsum').firstElementChild.insertAdjacentHTML('beforeend',bank()?`<div class="mu" style="margin-top:10px">Balance <b>$${mn.bal.toFixed(2)}</b> · $${mn.risk.toFixed(2)} at risk</div>`:`<button class="chip" style="margin-top:10px" onclick="tabTo('set')">Set your bankroll</button>`)}
-  drawHot();
+  {const bp=balancePts();if(bp.length>2)$('hsum').firstElementChild.insertAdjacentHTML('beforeend','<div style="margin-top:10px">'+chartSvg(bp,300,44,true)+'</div>')}
+  drawWeek();drawHot();
   const day=auDay(new Date());
   if(!HG||HG.day!==day){
     $('hgames').innerHTML='<div class="card mu"><span class="spin"></span>Loading today\'s games…</div>';
@@ -753,7 +756,7 @@ function drawCtx(){
   const tags=[];
   if(CTX){
     Object.keys(CTX.b2b).forEach(a=>tags.push([a+' on a back-to-back',1]));
-    if(CTX.def)Object.keys(CTX.def).forEach(a=>['PTS','REB','AST','3PM'].forEach(k=>{const d=CTX.def[a][k],pc=Math.round((d.r-1)*100);if(Math.abs(pc)>=8)tags.push([a+' allow '+(pc>0?'+':'')+pc+'% '+k,0])}));
+    if(CTX.def){const dt=[];Object.keys(CTX.def).forEach(a=>['PTS','REB','AST','3PM'].forEach(k=>{const d=CTX.def[a][k],pc=Math.round((d.r-1)*100);if(Math.abs(pc)>=8)dt.push([a+' allow '+(pc>0?'+':'')+pc+'% '+k,0,Math.abs(pc)])}));dt.sort((x,y)=>y[2]-x[2]).slice(0,4).forEach(x=>tags.push(x))}
     if(CTX.spread!=null)tags.push([(CTX.fav?CTX.fav+' ':'')+'spread '+CTX.spread+(CTX.spread>=10?' · blowout risk':''),CTX.spread>=10]);
   }
   b.innerHTML=tags.length?`<div class="card"><div class="mu" style="text-transform:uppercase;letter-spacing:.06em;font-size:12px;margin-bottom:8px">Game context</div><div class="chips">${tags.map(t=>`<span class="chip" style="${t[1]?'border-color:#f5a524':''}">${t[0]}</span>`).join('')}</div>${CTX&&CTX.def?'<div class="mu" style="margin-top:8px">Defence compares each team\'s recent games with a typical team.</div>':''}</div>`:'';
@@ -933,6 +936,82 @@ async function loadDef(t,sch){
     });
     return Object.keys(def).length?def:null;
   }catch(e){log('Defence failed: '+e.message);return null}
+}
+const addDays=(d,n)=>new Date(new Date(d+'T12:00:00Z').getTime()+n*864e5).toISOString().slice(0,10);
+const weekStart=d=>addDays(d,-((new Date(d+'T12:00:00Z').getUTCDay()+6)%7));
+const betDay=x=>auDay(new Date(x.start||x.id));
+const plOf=x=>x.status==='won'?x.stake*(x.odds-1):x.status==='lost'?-x.stake:0;
+const settledSorted=()=>getBets().filter(x=>x.status==='won'||x.status==='lost').sort((a,b)=>new Date(a.start||a.id)-new Date(b.start||b.id));
+function balancePts(){let bal=bank();const pts=[{v:bal}];settledSorted().forEach(x=>{bal+=plOf(x);pts.push({v:bal})});return pts}
+function chartSvg(pts,w,h,mini){
+  const vs=pts.map(p=>p.v),mn=Math.min(...vs),mx=Math.max(...vs),pad=mini?3:20,rng=(mx-mn)||1,n=pts.length;
+  const X=i=>pad+(w-2*pad)*(n>1?i/(n-1):0),Y=v=>h-pad-(h-2*pad)*(v-mn)/rng;
+  const d=pts.map((p,i)=>(i?'L':'M')+X(i).toFixed(1)+' '+Y(p.v).toFixed(1)).join(' ');
+  const col=pts[n-1].v>=pts[0].v?'var(--ok)':'var(--bad)',base=Y(pts[0].v).toFixed(1);
+  const area=d+' L'+X(n-1).toFixed(1)+' '+(h-pad)+' L'+X(0).toFixed(1)+' '+(h-pad)+' Z';
+  const lab=mini?'':`<text x="${pad}" y="12" font-size="11" style="fill:var(--mu)">$${mx.toFixed(0)}</text><text x="${pad}" y="${h-4}" font-size="11" style="fill:var(--mu)">$${mn.toFixed(0)}</text>`;
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%" style="display:block"><path d="${area}" style="fill:${col};opacity:.12"/><line x1="${pad}" x2="${w-pad}" y1="${base}" y2="${base}" style="stroke:var(--mu);opacity:.5" stroke-dasharray="3 4"/><path d="${d}" fill="none" style="stroke:${col}" stroke-width="${mini?2:2.5}" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${X(n-1).toFixed(1)}" cy="${Y(pts[n-1].v).toFixed(1)}" r="${mini?3:4.5}" style="fill:${col}"/>${lab}</svg>`;
+}
+function runStats(b){
+  let w=0,l=0,bw=0,bl=0,bal=0,peak=0,dd=0,best=null,worst=null;
+  b.forEach(x=>{
+    const p=plOf(x);bal+=p;peak=Math.max(peak,bal);dd=Math.max(dd,peak-bal);
+    if(x.status==='won'){w++;l=0;bw=Math.max(bw,w);if(!best||p>best.p)best={p}}
+    else{l++;w=0;bl=Math.max(bl,l);if(!worst||p<worst.p)worst={p}}
+  });
+  return{bw,bl,dd,best,worst};
+}
+function balanceCard(){
+  const b=settledSorted(),head='<div class="mu" style="text-transform:uppercase;letter-spacing:.06em;font-size:12px">Balance over time</div>';
+  if(b.length<2)return `<div class="card">${head}<div class="mu" style="margin-top:8px">The chart appears after your second settled bet.</div></div>`;
+  const pts=balancePts(),r=runStats(b),f=v=>(v<0?'-':'')+'$'+Math.abs(v).toFixed(2);
+  const cell=(k,v)=>`<div><div class="mu">${k}</div><b>${v}</b></div>`;
+  return `<div class="card">${head}<div class="row" style="margin:6px 0"><b style="font-size:24px">${f(pts[pts.length-1].v)}</b><span class="mu">${bank()?'balance':'profit / loss'}</span></div>${chartSvg(pts,340,150,false)}<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px">${cell('Best run',r.bw+' won in a row')}${cell('Worst run',r.bl+' lost in a row')}${cell('Biggest win',r.best?'+'+f(r.best.p):'-')}${cell('Biggest loss',r.worst?f(r.worst.p):'-')}${cell('Biggest drop',f(-r.dd))}${cell('Bets settled',b.length)}</div></div>`;
+}
+let wkSel=1;
+function weekData(ws){
+  const we=addDays(ws,6),bets=getBets().filter(x=>{const d=betDay(x);return d>=ws&&d<=we});
+  const st=bets.filter(x=>x.status==='won'||x.status==='lost');
+  const legs=[];bets.forEach(x=>x.legs.forEach(l=>{if(l.res===true||l.res===false)legs.push(l)}));
+  const grp={};
+  legs.forEach(l=>legKeys(l,l.k,l.m).slice(0,2).forEach(([k,lab])=>{const g=grp[k]||(grp[k]={lab,n:0,w:0,i:0});g.n++;if(l.res)g.w++;g.i+=1/l.odds}));
+  const gs=Object.values(grp).filter(g=>g.n>=3).map(g=>({lab:g.lab,n:g.n,hit:g.w/g.n,imp:g.i/g.n,e:g.w/g.n-g.i/g.n})).sort((a,b)=>b.e-a.e);
+  return{ws,we,bets,st,won:st.filter(x=>x.status==='won').length,staked:st.reduce((a,x)=>a+x.stake,0),pl:st.reduce((a,x)=>a+plOf(x),0),legs,gs,pend:bets.filter(x=>x.status==='pending').length};
+}
+function reviewHtml(w){
+  const f=v=>(v<0?'-':'')+'$'+Math.abs(v).toFixed(2);
+  const dl=d=>new Date(d+'T12:00:00Z').toLocaleDateString('en-AU',{timeZone:'UTC',day:'numeric',month:'short'});
+  if(!w.bets.length)return `<div class="mu">No bets for ${dl(w.ws)} to ${dl(w.we)}.</div>`;
+  const hit=w.legs.filter(l=>l.res).length,imp=w.legs.length?w.legs.reduce((a,l)=>a+1/l.odds,0)/w.legs.length:0,roi=w.staked?w.pl/w.staked*100:0;
+  let h=`<div class="mu">${dl(w.ws)} to ${dl(w.we)}</div><div class="row" style="margin:6px 0"><b style="font-size:26px;color:var(--${w.pl>=0?'ok':'bad'})">${f(w.pl)}</b><span style="text-align:right"><b>ROI ${roi.toFixed(1)}%</b><br><span class="mu">${w.won} won · ${w.st.length-w.won} lost${w.pend?' · '+w.pend+' pending':''}</span></span></div>`;
+  if(w.legs.length)h+=`<div>Legs hit <b>${hit} of ${w.legs.length}</b> (${Math.round(100*hit/w.legs.length)}%) vs ${Math.round(imp*100)}% the odds implied.</div>`;
+  const best=w.gs[0],worst=w.gs[w.gs.length-1];
+  if(best&&best.e>0)h+=`<div style="margin-top:6px">✅ Best: ${best.lab} hit ${Math.round(best.hit*100)}% vs ${Math.round(best.imp*100)}% expected (${best.n} legs)</div>`;
+  if(worst&&worst!==best&&worst.e<0)h+=`<div style="margin-top:6px">⚠️ Weakest: ${worst.lab} hit ${Math.round(worst.hit*100)}% vs ${Math.round(worst.imp*100)}% expected (${worst.n} legs)</div>`;
+  const tips=[];
+  if(worst&&worst.e<=-.1)tips.push('Tighten or skip: '+worst.lab+'.');
+  if(sgmF()<.92)tips.push('Sportsbet pays about '+Math.round(sgmF()*100)+'% of the simple multiply, so aim for a higher simple price to land on $2.50.');
+  if(bank()){const mx=Math.max(...w.bets.map(x=>x.stake)),pc=mx/bank()*100;if(pc>pct()*1.5)tips.push('Your biggest stake was '+pc.toFixed(1)+'% of your starting bankroll, above your '+pct()+'% target.')}
+  const al=w.bets.reduce((a,x)=>a+x.legs.length,0)/w.bets.length;
+  if(w.pl<0&&al>=4)tips.push('Your multis averaged '+al.toFixed(1)+' legs. Fewer legs gives each bet a better chance of landing.');
+  if(w.legs.length<10)tips.push('Only '+w.legs.length+' settled legs, so treat this as a hint, not a rule.');
+  return h+`<div style="margin-top:10px"><b>What to change</b>${tips.length?tips.map(t=>`<div class="mu" style="margin-top:4px">• ${t}</div>`).join(''):'<div class="mu" style="margin-top:4px">Nothing stands out. Keep doing what you are doing.</div>'}</div>`;
+}
+function drawWeek(){
+  const today=auDay(new Date()),ws=weekStart(today),monday=new Date(today+'T12:00:00Z').getUTCDay()===1;
+  $('hweek').innerHTML=`<div class="card"><div class="row"><b>Weekly review${monday&&wkSel?' <span class="tag" style="background:var(--ok);color:#fff">Ready</span>':''}</b><span class="seg" style="max-width:230px;flex:1"><button class="${wkSel?'on':''}" onclick="wkSel=1;drawWeek()">Last week</button><button class="${wkSel?'':'on'}" onclick="wkSel=0;drawWeek()">This week</button></span></div><div style="margin-top:10px">${reviewHtml(weekData(wkSel?addDays(ws,-7):ws))}</div></div>`;
+  if(monday&&!alerted('wk|'+ws)){const d=weekData(addDays(ws,-7));if(d.bets.length)notify('Your weekly review is ready','Last week: '+(d.pl<0?'-':'')+'$'+Math.abs(d.pl).toFixed(2)+' from '+d.st.length+' settled bets.')}
+}
+async function cfgNtfy(){
+  try{
+    const v=prompt('Your ntfy topic name (the same one in your Apps Script). Leave blank to remove it.',localStorage.getItem('ntfy')||'');
+    if(v===null)return;
+    const t=v.trim();
+    if(!t){localStorage.removeItem('ntfy');drawSettings();return}
+    localStorage.setItem('ntfy',t);drawSettings();
+    await fetch('https://ntfy.sh/'+encodeURIComponent(t),{method:'POST',body:'Test alert from Leg Picker. If you can see this on your lock screen, alerts are working.',headers:{Title:'Leg Picker test'}});
+    $('sync').textContent='Test alert sent. Check your phone.';
+  }catch(e){toast('Could not send the test: '+e.message)}
 }
 go(0);
 loadGames();
