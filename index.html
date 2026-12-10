@@ -116,6 +116,41 @@ main>section:not([hidden]){animation:enter .22s ease}
 #sheet>div{animation:up .28s cubic-bezier(.2,.8,.2,1)}
 @keyframes up{from{transform:translateY(60px);opacity:0}}
 @media(prefers-reduced-motion:reduce){main>section,#sheet>div{animation:none!important}}
+
+/* v2 cleanup */
+:root{--r:18px;--bd:#e7eaf0;--sh:0 1px 2px rgba(16,24,40,.04)}
+@media(prefers-color-scheme:dark){:root{--bd:#222937;--sh:none}}
+.card{padding:14px 16px;border-radius:var(--r);box-shadow:var(--sh);margin:10px 0}
+h2{margin:22px 4px 8px}
+.ic{box-shadow:none}
+.big{height:50px;font-size:16px;border-radius:14px;box-shadow:0 6px 16px #ff5a1f30}
+.big.sec2{background:var(--card);color:var(--ac);border:1.5px solid var(--ac);box-shadow:none;height:46px;font-size:15px;margin:10px 0}
+.mu:empty{display:none}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.tags:empty{display:none}
+.tags .nums{display:contents}
+.tag{font-size:11.5px;padding:3px 8px;border-radius:7px}
+.leg{padding:12px 14px}
+.leg .odds{height:42px;font-size:16px;margin-top:10px}
+.tool .row{gap:8px;justify-content:flex-start}
+.tool select{flex:1;min-width:0;height:40px;border-radius:12px;border:1px solid var(--bd);background:var(--bg);color:var(--tx);padding:0 10px;font-size:15px}
+.tool .chip{padding:9px 12px;font-size:14px;white-space:nowrap}
+details.ctx{padding:0;margin:10px 0}
+details.ctx summary{list-style:none;cursor:pointer;padding:14px 16px;font-weight:600;color:var(--tx);font-size:15px;display:flex;align-items:center;gap:6px}
+details.ctx summary::-webkit-details-marker{display:none}
+details.ctx summary::after{content:'›';margin-left:auto;color:var(--mu);font-size:20px;transition:transform .2s}
+details.ctx[open] summary::after{transform:rotate(90deg)}
+details.ctx>.chips,details.ctx>.mu{margin-left:16px;margin-right:16px}
+details.ctx>*:last-child{margin-bottom:14px}
+#s6 details{background:var(--card);border:1px solid var(--bd);border-radius:var(--r);margin:10px 0;overflow:hidden}
+#s6 summary{list-style:none;cursor:pointer;padding:15px 16px;font-weight:650;font-size:16px;color:var(--tx);display:flex;justify-content:space-between;align-items:center}
+#s6 summary::-webkit-details-marker{display:none}
+#s6 summary::after{content:'›';color:var(--mu);font-size:22px;transition:transform .2s}
+#s6 details[open] summary::after{transform:rotate(90deg)}
+#s6 .hb{padding:0 16px 14px;font-size:15px;line-height:1.5;-webkit-user-select:text;user-select:text}
+#s6 .hb p{margin:8px 0}
+#s6 .hb ol,#s6 .hb ul{margin:8px 0;padding-left:20px}
+#s6 .hb li{margin:6px 0}
 </style></head><body>
 <header><div class="top"><button class="ic" id="back" onclick="back()" hidden aria-label="Back">‹</button><h1 id="ttl">Games</h1><button class="ic" id="rf" onclick="loadGames()" aria-label="Refresh games">↻</button></div></header>
 <div id="toast"></div>
@@ -146,23 +181,26 @@ main>section:not([hidden]){animation:enter .22s ease}
   <div id="prog" class="mu" style="text-align:center"></div>
 </section>
 <section id="s3" hidden>
-  <div class="card" id="injbox"><div class="row"><span class="mu" id="injmsg">Injuries are as at when you built these legs.</span><button class="chip" onclick="recheckInj()">Recheck</button></div><div id="injact"></div></div>
+  <div class="card tool" id="injbox">
+    <div class="row"><select id="bk" onchange="fill()"><option>Bookmaker</option></select><button class="chip" onclick="getOdds()">Get odds</button><button class="chip" onclick="recheckInj()">↻ Injuries</button></div>
+    <div class="mu" id="oddsmsg" style="margin-top:8px"></div>
+    <div class="mu" id="injmsg" style="margin-top:6px"></div>
+    <div id="injact"></div>
+  </div>
   <div id="ctxbox"></div>
-  <div class="card row"><select id="bk" onchange="fill()" style="flex:1;height:44px;border-radius:12px;border:1px solid var(--bd);background:var(--bg);color:var(--tx);padding:0 10px;font-size:16px"><option>Bookmaker</option></select><button class="chip" onclick="getOdds()">Get odds</button></div>
-  <div class="mu" id="oddsmsg" style="margin:0 2px 8px"></div>
   <div class="tabs" id="tabs"></div>
-  <div class="mu" style="margin:2px 2px 6px">Every leg below hit all of the last 5 games, and all of the last 5 with your out players missing. Enter the Sportsbet odds to include a leg. Skip any that aren't in Hot Legs.</div>
+  <div class="mu" style="margin:0 2px 8px">Each leg cleared its line in all of the last 5 games, with and without your out players. <a onclick="go(6)" style="color:var(--ac);font-weight:600">How this works</a></div>
   <div id="legs"></div>
 </section>
 <section id="s4" hidden>
   <div id="sum"></div>
   <div class="seg" id="vt" style="max-width:none;margin:0 0 4px"></div>
-  <button class="big" onclick="settle()">Check results</button>
-  <div class="mu" style="text-align:center">Results are read from ESPN a few hours after the game. Tap Won or Lost on a bet to set it yourself.</div>
+  <button class="big sec2" id="chk" onclick="settle()">Check results</button>
   <div id="bets"></div>
   <div id="stats" hidden></div>
 </section>
 <section id="s5" hidden>
+  <div class="card list"><button class="li" onclick="go(6)"><span><b>Help and guides</b><br><span class="mu">How every feature works</span></span><span class="mu">›</span></button></div>
   <h2>Odds</h2>
   <div class="card list"><button class="li" onclick="cfg()"><span>Odds API key</span><span class="mu" id="kst">Not set</span></button></div>
   <h2>Smart features</h2>
@@ -176,7 +214,84 @@ main>section:not([hidden]){animation:enter .22s ease}
   <div class="card list"><button class="li" onclick="exportCsv()"><span>Export bets (CSV)</span><span class="mu">›</span></button><button class="li" onclick="backup()"><span>Copy backup</span><span class="mu">›</span></button><button class="li" onclick="restore()"><span>Restore from backup</span><span class="mu">›</span></button></div>
   <div class="mu" style="text-align:center;margin-top:18px">Leg Picker · your bets stay on this phone</div>
 </section>
-<details><summary>Debug log</summary><div id="log"></div></details>
+<section id="s6" hidden>
+  <div class="mu" style="margin:0 4px 6px">Tap a topic to open it.</div>
+  <details open><summary>Quick start: your daily routine</summary><div class="hb"><ol>
+    <li><b>Home</b> shows today's games in Sydney time. Tap one, or use the <b>Picks</b> tab.</li>
+    <li><b>Who's out:</b> red names are ruled out by ESPN. Tap anyone else who is out. Dashed names are questionable, so tap them to treat them as out.</li>
+    <li>Tap <b>Find legs</b>. The page checks every player's recent games.</li>
+    <li>On <b>Legs</b>, tap <b>Get odds</b> or type Sportsbet's odds by hand. Leave odds blank for legs Sportsbet doesn't offer.</li>
+    <li>Tap <b>Build</b> for automatic multis, or tap <b>+ Add</b> on legs and then <b>Build from my picks</b>.</li>
+    <li>Enter your stake and Sportsbet's real price, then tap <b>Save this bet</b>. Place the bet in Sportsbet yourself.</li>
+    <li>Follow it on the <b>Bets</b> tab. It settles on its own when the game ends.</li></ol></div></details>
+  <details><summary>Who's out and Find legs</summary><div class="hb">
+    <p>For every player, the page checks his last 5 games, and his last 5 games with your out players missing. A leg only shows if he cleared the line in all of them.</p>
+    <p>Lines checked: points 10 to 25, assists 2 to 8, rebounds 2 to 8, threes 1 to 3.</p>
+    <ul><li><b>Flag when fewer games:</b> players with fewer games without your out players than this get a "small sample" tag instead of being hidden.</li>
+    <li><b>Minimum minutes:</b> set to Any to include bench players. Raise it to cut them out.</li></ul></div></details>
+  <details><summary>Reading a leg card</summary><div class="hb"><ul>
+    <li><b>Line buttons:</b> swipe sideways. These are the lines he cleared every time. The darkest one is selected.</li>
+    <li><b>Last 5 / Out:</b> his stat in each recent game, and in games with your out players missing.</li>
+    <li><b>🔥 streak:</b> games in a row at that line. It shows from 6, and turns green at your streak setting (10 by default).</li>
+    <li><b>Amber or red tags:</b> questionable or ruled out, back-to-back, or blowout risk (a spread of 10 or more).</li>
+    <li><b>"BOS allow +18% PTS":</b> how the opponent's defence compares with a typical team. Green is soft, red is tough.</li>
+    <li><b>History:</b> your own past results on that kind of leg. Red means it has been losing for you.</li></ul></div></details>
+  <details><summary>Odds and credits</summary><div class="hb">
+    <p>Add your Odds API key under <b>Settings → Odds API key</b>. Then tap <b>Get odds</b> on the Legs screen and pick a bookmaker from the dropdown. Prices fill in for matching lines, and you can still edit them.</p>
+    <ul><li>Each tap uses about 4 credits (one per stat). The free plan has 500 a month, so tap once per game.</li>
+    <li>Switching bookmaker is free. It reuses the prices already downloaded.</li></ul></div></details>
+  <details><summary>Building multis</summary><div class="hb">
+    <p><b>Automatic:</b> choose 1 to 5 multis next to <b>Build</b>. Each gets 3 to 4 legs, none under $1.20, aiming for $2.50 or more combined. The strongest legs go in first, and a longer streak wins a close call.</p>
+    <p>Players ruled out are skipped, and so are legs your history says to avoid (you can turn that off in Settings). After you have saved 3 bets, the target allows for Sportsbet's usual price cut.</p>
+    <p><b>Manual:</b> tap <b>+ Add</b> on any legs, from any tab, then <b>Build from my picks</b>. There are no limits, just warnings.</p>
+    <p>On the slip, check the stake and type Sportsbet's actual price, then <b>Save this bet</b>. With several multis, <b>Save all multis</b> saves them together.</p></div></details>
+  <details><summary>Confidence and stake sizing</summary><div class="hb">
+    <p>Each multi gets a High, Medium or Low confidence rating. It looks at margins above the line, streaks, small samples, injuries, defence, back-to-backs and your own history, and the weakest leg counts extra.</p>
+    <p>With a bankroll set, the suggested stake runs from half to one and a half times your normal stake, depending on confidence. It is capped at 1.5 times your stake percentage. Turn this off in Settings for flat stakes.</p></div></details>
+  <details><summary>Saving and tracking bets</summary><div class="hb"><ul>
+    <li>The <b>Bets</b> tab updates every 45 seconds while the app is open. A leg turns 🟢 once it hits, with a progress bar until then.</li>
+    <li>The tag reads <b>LIVE 1/2</b> while games run, and <b>ALL HIT</b> when every leg is in.</li>
+    <li>When the game ends the bet settles by itself. Tap <b>Check results</b> to do it now. ✅ is a hit, ❌ a miss, with the real number.</li>
+    <li>⚪ means a player did not play, so Sportsbet usually removes the leg. Tap <b>Edit</b> and enter the real odds.</li>
+    <li><b>Won, Lost, Pending, Edit, Delete</b> let you fix anything by hand.</li></ul></div></details>
+  <details><summary>Stats explained</summary><div class="hb"><ul>
+    <li><b>Balance over time:</b> your balance after each settled bet, with best and worst runs.</li>
+    <li><b>vs odds:</b> your hit rate minus the chance the odds implied. Above zero means you beat the price.</li>
+    <li><b>What your results suggest:</b> groups of legs that keep losing or winning for you, once there are enough legs.</li>
+    <li><b>Price check:</b> how much Sportsbet pays compared with simply multiplying the legs.</li>
+    <li><b>By stat, odds, streak, margin, confidence:</b> where your wins come from. Small samples are noisy, so wait for about 20 legs before trusting them.</li></ul></div></details>
+  <details><summary>Bankroll and staking</summary><div class="hb">
+    <p>Set your starting bankroll and stake percentage under <b>Settings → Bankroll</b>. Your balance is your starting bankroll plus settled profit and loss. Top-ups are not counted, so change the starting bankroll if you add funds.</p>
+    <p>Home shows your balance and how much is at risk on pending bets.</p></div></details>
+  <details><summary>Alerts, notifications and the digest</summary><div class="hb"><ul>
+    <li><b>In-app alerts:</b> a banner and beep when a leg hits or a bet settles, while the app is open.</li>
+    <li><b>Phone notifications:</b> allow them in Settings. They only work from the Home Screen app, and only while it is open.</li>
+    <li><b>Lock-screen alerts:</b> your Google Apps Script checks your bets every 5 minutes and sends alerts through the ntfy app, even when this app is closed. Set your topic under Settings → Lock-screen alerts.</li>
+    <li><b>Morning digest:</b> sent at 8am Sydney time with today's games, hot streaks and an injury watch. Tap <b>Send morning digest now</b> in Settings to test it.</li></ul></div></details>
+  <details><summary>Home: hot streaks and weekly review</summary><div class="hb">
+    <p><b>Hot streaks:</b> tap <b>Scan today's games</b>. It lists players who cleared a line 5, 7, 10 or 15 games in a row, with the highest line each one cleared. Tap a player to open his game.</p>
+    <p><b>Weekly review:</b> tap the card to open it. It covers last week or this week, with your results, best and weakest groups and tips. It opens by itself on Mondays.</p></div></details>
+  <details><summary>Sync, backup and export</summary><div class="hb"><ul>
+    <li><b>Google Sheet:</b> Settings → Google Sheet. Paste your web app URL and secret word, and your bets sync across devices.</li>
+    <li><b>Copy backup / Restore:</b> copies everything as text you can paste into Notes, and puts it back later.</li>
+    <li><b>Export bets (CSV):</b> one row per leg, for a spreadsheet.</li>
+    <li>The Home Screen app and Safari store data separately. Back up before deleting the app.</li></ul></div></details>
+  <details><summary>Troubleshooting</summary><div class="hb"><ul>
+    <li><b>Games won't load:</b> check your connection and tap ↻. ESPN is sometimes down for a few minutes.</li>
+    <li><b>A game is missing:</b> dates use Sydney time. A game that tips off tomorrow Sydney time shows tomorrow.</li>
+    <li><b>"No legs hit every game":</b> untick a player from the out list and set minimum minutes to Any.</li>
+    <li><b>Get odds fails:</b> check the key in Settings. The game's props may not be posted yet, or your credits may be used up.</li>
+    <li><b>A bet won't settle:</b> wait for ESPN's final box score, then tap Check results. Otherwise tap Won or Lost.</li></ul>
+    <p class="mu">Debug log (send me this if something looks wrong):</p><div id="log"></div></div></details>
+  <details><summary>Glossary</summary><div class="hb"><ul>
+    <li><b>Margin:</b> his weakest recent game divided by the line. 1.5x means even his worst game cleared it by half.</li>
+    <li><b>Streak:</b> games in a row he cleared the line.</li>
+    <li><b>With-out:</b> games where your selected out players did not play.</li>
+    <li><b>Simple multiply:</b> the leg odds multiplied together. Sportsbet's same game multi price is usually lower.</li>
+    <li><b>Hot Legs:</b> Sportsbet's list of lines based on a player's last 5 games.</li>
+    <li><b>Void leg:</b> a leg removed because the player did not play.</li></ul></div></details>
+  <div class="mu" style="text-align:center;margin:20px 0 6px">Leg Picker · your bets stay on this phone unless you sync them</div>
+</section>
 </main>
 <div id="bar" style="display:none"><span class="mu" id="cnt">0 priced</span><select id="nm" title="Number of multis"><option value="1">1 multi</option><option value="2">2 multis</option><option value="3">3 multis</option><option value="4">4 multis</option><option value="5">5 multis</option></select><button onclick="build()">Build</button><button id="mbtn" class="sec" onclick="buildManual()" hidden>Build from my picks</button></div>
 <div id="sheet" hidden onclick="if(event.target===this)this.hidden=true"><div id="slip"></div></div>
@@ -199,8 +314,8 @@ let stage=1,teams=[],out=new Set(),cands=[],stat='PTS',minWo=3,minMin=0,dg={n:0,
 
 function go(n){
   stage=n;if(n!==4)stopLive();if(n>=1&&n<4)pickStage=n;
-  ['s0','s1','s2','s3','s4','s5'].forEach((id,i)=>$(id).hidden=i!==n);
-  $('back').hidden=n<=1||n>=4;$('rf').hidden=n!==1;
+  ['s0','s1','s2','s3','s4','s5','s6'].forEach((id,i)=>$(id).hidden=i!==n);
+  $('back').hidden=n<=1||(n>=4&&n!==6);$('rf').hidden=n!==1;
   $('bar').style.display=n===3?'flex':'none';
   $('ttl').textContent=n===4?(bv==='stats'?'Stats':'Bets'):TTL[n];
   if(n===0)drawHome();
@@ -304,7 +419,7 @@ function drawLegs(){HIST=hist();INS=insights();drawCtx();
     <div class="row"><b>${c.name}</b><span style="display:flex;gap:8px;align-items:center"><span class="tag">${c.team}</span><button class="chip pk ${c.pick?'on':''}" onclick="togglePick(${i})">${c.pick?'✓ Added':'+ Add'}</button></span></div>
     <div class="lines">${c.lines.map(l=>`<button class="${l===c.sel?'on':''}" onclick="cands[${i}].sel=${l};if(cands[${i}].prices)cands[${i}].odds=cands[${i}].prices[${l}]||0;drawLegs()">${l}+</button>`).join('')}</div>
     <div class="nums">Last 5 ${c.n.map(v=>`<i>${v}</i>`).join('')}</div>
-    ${c.woOn?`<div class="nums">Out (${c.w.length}) ${c.w.map(v=>`<i>${v}</i>`).join('')}${c.small?` <span class="tag">${c.w.length?'small sample':'no games with them out'}</span>`:''}</div>`:''}${injTag(c)}${ctxTag(c)}${defTag(c)}${hotTag(c)}${histTag(c)}${learnTag(c)}
+    ${c.woOn?`<div class="nums">Out (${c.w.length}) ${c.w.map(v=>`<i>${v}</i>`).join('')}${c.small?` <span class="tag">${c.w.length?'small sample':'no games with them out'}</span>`:''}</div>`:''}<div class="tags">${injTag(c)}${ctxTag(c)}${defTag(c)}${hotTag(c)}${histTag(c)}${learnTag(c)}</div>
     <input class="odds" type="number" inputmode="decimal" step="0.01" placeholder="Sportsbet odds" value="${c.odds||''}" oninput="cands[${i}].odds=+this.value;cnt()" onchange="drawLegs()"></div>`}).join(''):emptyMsg();
   cnt();center();
 }
@@ -553,7 +668,7 @@ function histTag(c){
 function viewSwitch(){
   if(stage===4){$('ttl').textContent=bv==='stats'?'Stats':'Bets';tabHl()}
   $('vt').innerHTML=[['bets','Bets'],['stats','Stats']].map(([k,t])=>`<button class="${bv===k?'on':''}" onclick="bv='${k}';drawBets()">${t}</button>`).join('');
-  $('bets').hidden=bv!=='bets';$('stats').hidden=bv!=='stats';
+  $('bets').hidden=bv!=='bets';$('stats').hidden=bv!=='stats';$('chk').hidden=bv==='stats';
   if(bv==='stats')drawStats();
 }
 function drawStats(){
@@ -621,7 +736,7 @@ function startLive(){refreshLive()}
 function stopLive(){}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshLive()});
 let pickStage=1;
-const TTL={0:'Home',1:'Games',2:"Who's out",3:'Legs',5:'Settings'};
+const TTL={6:'Help',0:'Home',1:'Games',2:"Who's out",3:'Legs',5:'Settings'};
 function tabTo(t){
   $('sync').textContent='';
   if(t==='home')go(0);
@@ -760,7 +875,7 @@ function drawCtx(){
     if(CTX.def){const dt=[];Object.keys(CTX.def).forEach(a=>['PTS','REB','AST','3PM'].forEach(k=>{const d=CTX.def[a][k],pc=Math.round((d.r-1)*100);if(Math.abs(pc)>=8)dt.push([a+' allow '+(pc>0?'+':'')+pc+'% '+k,0,Math.abs(pc)])}));dt.sort((x,y)=>y[2]-x[2]).slice(0,4).forEach(x=>tags.push(x))}
     if(CTX.spread!=null)tags.push([(CTX.fav?CTX.fav+' ':'')+'spread '+CTX.spread+(CTX.spread>=10?' · blowout risk':''),CTX.spread>=10]);
   }
-  b.innerHTML=tags.length?`<div class="card"><div class="mu" style="text-transform:uppercase;letter-spacing:.06em;font-size:12px;margin-bottom:8px">Game context</div><div class="chips">${tags.map(t=>`<span class="chip" style="${t[1]?'border-color:#f5a524':''}">${t[0]}</span>`).join('')}</div>${CTX&&CTX.def?'<div class="mu" style="margin-top:8px">Defence compares each team\'s recent games with a typical team.</div>':''}</div>`:'';
+  b.innerHTML=tags.length?`<details class="card ctx"><summary>Game context<span class="mu">· ${tags.length} note${tags.length>1?'s':''}</span></summary><div class="chips" style="margin-top:2px">${tags.map(t=>`<span class="chip" style="${t[1]?'border-color:#f5a524':''}">${t[0]}</span>`).join('')}</div>${CTX&&CTX.def?'<div class="mu" style="margin-top:8px">Defence compares each team\'s recent games with a typical team.</div>':''}</details>`:'';
 }
 function ctxTag(c){
   if(!CTX)return '';
@@ -998,9 +1113,13 @@ function reviewHtml(w){
   if(w.legs.length<10)tips.push('Only '+w.legs.length+' settled legs, so treat this as a hint, not a rule.');
   return h+`<div style="margin-top:10px"><b>What to change</b>${tips.length?tips.map(t=>`<div class="mu" style="margin-top:4px">• ${t}</div>`).join(''):'<div class="mu" style="margin-top:4px">Nothing stands out. Keep doing what you are doing.</div>'}</div>`;
 }
+let wkOpen=null;
 function drawWeek(){
   const today=auDay(new Date()),ws=weekStart(today),monday=new Date(today+'T12:00:00Z').getUTCDay()===1;
-  $('hweek').innerHTML=`<div class="card"><div class="row"><b>Weekly review${monday&&wkSel?' <span class="tag" style="background:var(--ok);color:#fff">Ready</span>':''}</b><span class="seg" style="max-width:230px;flex:1"><button class="${wkSel?'on':''}" onclick="wkSel=1;drawWeek()">Last week</button><button class="${wkSel?'':'on'}" onclick="wkSel=0;drawWeek()">This week</button></span></div><div style="margin-top:10px">${reviewHtml(weekData(wkSel?addDays(ws,-7):ws))}</div></div>`;
+  if(wkOpen===null)wkOpen=monday;
+  const w=weekData(wkSel?addDays(ws,-7):ws),f=v=>(v<0?'-':'')+'$'+Math.abs(v).toFixed(2);
+  const sum=w.bets.length?f(w.pl)+' · '+w.won+' won, '+(w.st.length-w.won)+' lost':'No bets';
+  $('hweek').innerHTML=`<div class="card"><div class="row" onclick="wkOpen=!wkOpen;drawWeek()" style="cursor:pointer"><b>Weekly review${monday&&wkSel?' <span class="tag" style="background:var(--ok);color:#fff">Ready</span>':''}</b><span class="mu">${wkOpen?'Hide':(wkSel?'Last week · ':'This week · ')+sum+' ›'}</span></div>${wkOpen?`<div class="seg" style="max-width:240px;margin:12px 0 4px"><button class="${wkSel?'on':''}" onclick="wkSel=1;drawWeek()">Last week</button><button class="${wkSel?'':'on'}" onclick="wkSel=0;drawWeek()">This week</button></div><div style="margin-top:10px">${reviewHtml(w)}</div>`:''}</div>`;
   if(monday&&!alerted('wk|'+ws)){const d=weekData(addDays(ws,-7));if(d.bets.length)notify('Your weekly review is ready','Last week: '+(d.pl<0?'-':'')+'$'+Math.abs(d.pl).toFixed(2)+' from '+d.st.length+' settled bets.')}
 }
 async function cfgNtfy(){
