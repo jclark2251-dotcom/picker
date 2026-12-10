@@ -117,6 +117,13 @@ main>section:not([hidden]){animation:enter .22s ease}
 @keyframes up{from{transform:translateY(60px);opacity:0}}
 @media(prefers-reduced-motion:reduce){main>section,#sheet>div{animation:none!important}}
 
+.tl{object-fit:contain;flex:none;vertical-align:middle}
+.ph{border-radius:50%;object-fit:cover;object-position:center 15%;background:var(--bg);flex:none;vertical-align:middle}
+.mt{display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap}
+.at{color:var(--mu);font-weight:500;margin:0 2px}
+.pl{display:inline-flex;align-items:center;gap:8px;min-width:0}
+.tag.tg{display:inline-flex;align-items:center;gap:4px}
+.th{display:flex;align-items:center;gap:8px}
 /* v2 cleanup */
 :root{--r:18px;--bd:#e7eaf0;--sh:0 1px 2px rgba(16,24,40,.04)}
 @media(prefers-color-scheme:dark){:root{--bd:#222937;--sh:none}}
@@ -206,6 +213,8 @@ details.ctx>*:last-child{margin-bottom:14px}
   <h2>Smart features</h2>
   <div class="card list"><button class="li" onclick="togLearn()"><span>Skip legs my history says to avoid</span><span class="mu" id="lst">On</span></button><button class="li" onclick="togConf()"><span>Size stakes by confidence</span><span class="mu" id="cft">On</span></button><button class="li" onclick="togAlerts()"><span>In-app alerts and sound</span><span class="mu" id="ast">On</span></button><button class="li" onclick="cfgNtfy()"><span>Lock-screen alerts (ntfy)</span><span class="mu" id="ntf">Not set</span></button><button class="li" onclick="askNotify()"><span>Phone notifications</span><span class="mu" id="nst">Off</span></button></div>
   <div class="mu" style="margin:6px 4px">Alerts only fire while the app is open. iPhone pauses web apps in the background.</div>
+  <h2>Display</h2>
+  <div class="card list"><button class="li" onclick="togPhotos()"><span>Show player photos</span><span class="mu" id="pht">On</span></button></div>
   <h2>Bankroll</h2>
   <div class="card list"><button class="li" onclick="cfgBank()"><span>Starting bankroll</span><span class="mu" id="bst">Not set</span></button><button class="li" onclick="cfgPct()"><span>Stake per game</span><span class="mu" id="pst">2% of balance</span></button></div>
   <h2>Sync across devices</h2>
@@ -281,6 +290,7 @@ details.ctx>*:last-child{margin-bottom:14px}
     <li><b>A game is missing:</b> dates use Sydney time. A game that tips off tomorrow Sydney time shows tomorrow.</li>
     <li><b>"No legs hit every game":</b> untick a player from the out list and set minimum minutes to Any.</li>
     <li><b>Get odds fails:</b> check the key in Settings. The game's props may not be posted yet, or your credits may be used up.</li>
+    <li><b>Logos or photos missing:</b> they come from ESPN and are hidden if they can't load. Photos can be turned off in Settings.</li>
     <li><b>A bet won't settle:</b> wait for ESPN's final box score, then tap Check results. Otherwise tap Won or Lost.</li></ul>
     <p class="mu">Debug log (send me this if something looks wrong):</p><div id="log"></div></div></details>
   <details><summary>Glossary</summary><div class="hb"><ul>
@@ -344,14 +354,14 @@ async function loadGames(){
       const t=e.competitions[0].competitors.map(c=>({id:c.team.id,abbr:c.team.abbreviation,name:c.team.displayName}));
       const st=e.status.type,tag=st.completed?' · Final':st.state==='in'?' · Live':'';
       const b=document.createElement('button');b.className='game';
-      b.innerHTML=`<b>${e.shortName}</b><span>${fmt(e.date)}${tag}</span>`;
+      b.innerHTML=`<b>${matchup(e.shortName,22)}</b><span>${fmt(e.date)}${tag}</span>`;
       b.onclick=()=>pickGame(t,e.shortName,e.id,e.date);$('games').appendChild(b);
     });
   }catch(e){$('games').innerHTML='';toast('Could not load games ('+e.message+')')}
 }
 
 async function pickGame(t,name,eid,start){curGame={name,eid,start};CTX=null;loadCtx(t,eid,start);
-  teams=t;out=new Set();$('gname').textContent=name;$('teams').innerHTML='<div class="card mu"><span class="spin"></span>Loading rosters…</div>';
+  teams=t;out=new Set();$('gname').innerHTML=matchup(name,22);$('teams').innerHTML='<div class="card mu"><span class="spin"></span>Loading rosters…</div>';
   go(2);
   try{
     const inj=new Map();
@@ -366,7 +376,7 @@ async function pickGame(t,name,eid,start){curGame={name,eid,start};CTX=null;load
 }
 
 function drawPlayers(){
-  $('teams').innerHTML=teams.map(tm=>`<h2>${tm.abbr}</h2><div class="chips">${tm.players.map(p=>`<button class="chip ${out.has(p.id)?'out':p.st?'maybe':''}" onclick="tog('${p.id}',this)">${p.name}${p.st&&!/out/i.test(p.st)?' · '+p.st:''}</button>`).join('')}</div>`).join('');
+  $('teams').innerHTML=teams.map(tm=>`<h2 class="th">${tl(tm.abbr,22)}${tm.abbr}</h2><div class="chips">${tm.players.map(p=>`<button class="chip ${out.has(p.id)?'out':p.st?'maybe':''}" onclick="tog('${p.id}',this)">${p.name}${p.st&&!/out/i.test(p.st)?' · '+p.st:''}</button>`).join('')}</div>`).join('');
   $('seg2').innerHTML=[0,10,15,20].map(n=>`<button class="${n===minMin?'on':''}" onclick="minMin=${n};drawPlayers()">${n||'Any'}</button>`).join('');
   $('seg').innerHTML=[2,3,4,5].map(n=>`<button class="${n===minWo?'on':''}" onclick="minWo=${n};drawPlayers()">${n}</button>`).join('');
 }
@@ -416,7 +426,7 @@ function drawLegs(){HIST=hist();INS=insights();drawCtx();
   $('tabs').innerHTML=['PTS','AST','REB','3PM'].map(s=>`<button class="${s===stat?'on':''}" onclick="stat='${s}';drawLegs()">${s} (${cands.filter(c=>c.stat===s).length})</button>`).join('')+`<button class="${hotOnly?'on':''}" onclick="hotOnly=!hotOnly;drawLegs()">🔥 ${hotN}+</button>`;
   const list=cands.filter(c=>c.stat===stat&&(!hotOnly||streakOf(c)>=hotN));
   $('legs').innerHTML=list.length?list.map(c=>{const i=cands.indexOf(c);return `<div class="card leg ${c.odds>=1.2?'priced':''}">
-    <div class="row"><b>${c.name}</b><span style="display:flex;gap:8px;align-items:center"><span class="tag">${c.team}</span><button class="chip pk ${c.pick?'on':''}" onclick="togglePick(${i})">${c.pick?'✓ Added':'+ Add'}</button></span></div>
+    <div class="row"><span class="pl">${shot(c.pid)}<b>${c.name}</b></span><span style="display:flex;gap:8px;align-items:center"><span class="tag tg">${tl(c.team,16)}${c.team}</span><button class="chip pk ${c.pick?'on':''}" onclick="togglePick(${i})">${c.pick?'✓ Added':'+ Add'}</button></span></div>
     <div class="lines">${c.lines.map(l=>`<button class="${l===c.sel?'on':''}" onclick="cands[${i}].sel=${l};if(cands[${i}].prices)cands[${i}].odds=cands[${i}].prices[${l}]||0;drawLegs()">${l}+</button>`).join('')}</div>
     <div class="nums">Last 5 ${c.n.map(v=>`<i>${v}</i>`).join('')}</div>
     ${c.woOn?`<div class="nums">Out (${c.w.length}) ${c.w.map(v=>`<i>${v}</i>`).join('')}${c.small?` <span class="tag">${c.w.length?'small sample':'no games with them out'}</span>`:''}</div>`:''}<div class="tags">${injTag(c)}${ctxTag(c)}${defTag(c)}${hotTag(c)}${histTag(c)}${learnTag(c)}</div>
@@ -477,7 +487,7 @@ function showSlip(multis,n){
     if(multis.length<n)h+=`<div class="card mu">Only enough priced legs for ${multis.length} multi${multis.length>1?'s':''}. Each needs 3-4 legs from different players, and no leg is used twice. Price more legs to get more.</div>`;
     multis.forEach((m,i)=>{
       h+=`<div class="card"><div class="row"><b>${m.manual?'Your multi':multis.length>1?'Multi '+(i+1):'Slip'}</b><span class="mu">${m.legs.length} legs${confBadge(m.legs)}</span></div>`;
-      m.legs.forEach(c=>h+=`<div class="row" style="margin-top:10px"><span><b>${c.name}</b><br><span class="mu">${c.stat} ${c.sel}+ · $${c.odds.toFixed(2)}</span></span><span class="tag">${marg(c).toFixed(2)}x</span></div>`);
+      m.legs.forEach(c=>h+=`<div class="row" style="margin-top:10px"><span class="pl">${shot(c.pid,28)}<span><b>${c.name}</b><br><span class="mu">${c.stat} ${c.sel}+ · $${c.odds.toFixed(2)}</span></span><span class="tag">${marg(c).toFixed(2)}x</span></div>`);
       h+=`<div style="margin-top:12px"><div class="mu">Combined</div><div class="total">$${m.total.toFixed(2)}</div>${sgmF()<1?`<div class="mu">Est. Sportsbet price about $${(m.total*sgmF()).toFixed(2)}. Your multis pay ${Math.round(sgmF()*100)}% of the simple multiply.</div>`:''}${m.total*sgmF()<2.5?'<div class="warn">Likely under $2.50 once Sportsbet prices it. Raise a line or swap a leg.</div>':''}${m.same?'<div class="mu">Includes one player twice with different stats, so those legs are linked.</div>':''}${m.manual&&m.legs.some(c=>c.odds<1.2)?'<div class="mu">Includes a leg under $1.20.</div>':''}</div>
       <div class="row" style="margin-top:12px"><span class="mu">Stake $</span><input id="stk${i}" class="odds" style="margin:0;width:120px" type="number" inputmode="decimal" placeholder="0" value="${(SG[i]&&SG[i].stake)||''}"></div>${SG[i]?`<div class="mu" style="margin-top:4px">Suggested $${SG[i].stake}: ${pct()}% of your balance${multis.length>1?', split across '+multis.length+' multis':''}${SG[i].mult!==1?', '+(SG[i].mult>1?'raised':'cut')+' to '+SG[i].mult.toFixed(1)+'x for '+SG[i].cf.tier.toLowerCase()+' confidence':''}</div>`:''}
       <div class="row" style="margin-top:8px"><span class="mu">Actual odds</span><input id="aod${i}" class="odds" style="margin:0;width:120px" type="number" inputmode="decimal" step="0.01" value="${m.total.toFixed(2)}" oninput="gapHint(${i})"></div><div class="mu" id="gap${i}" style="margin-top:4px"></div>
@@ -551,7 +561,7 @@ function drawBets(){
   const pl=sett.reduce((a,x)=>a+(x.status==='won'?x.stake*(x.odds-1):-x.stake),0);
   const roi=staked?pl/staked*100:0;
   $('sum').innerHTML=`<div class="card"><div class="row"><span><div class="mu">Profit / loss</div><div class="total" style="${pl<0?'color:var(--bad)':''}">${pl<0?'-':''}$${Math.abs(pl).toFixed(2)}</div><div class="mu">$${staked.toFixed(2)} staked</div></span><span style="text-align:right"><div><b>ROI ${roi.toFixed(1)}%</b></div><div>${won.length} won · ${lost.length} lost</div><div class="mu">${sett.length?Math.round(100*won.length/sett.length):0}% strike · ${b.filter(x=>x.status==='pending').length} pending</div></span></div></div>`;
-  $('bets').innerHTML=b.length?b.map(x=>`<div class="card"><div class="row"><b>${x.game}</b><span class="tag" style="${x.status==='won'||tagText(x)==='ALL HIT'?'background:var(--ok);color:#fff':x.status==='lost'?'background:var(--bad);color:#fff':''}">${tagText(x)}</span></div><div class="mu">${gameLine(x)}</div>
+  $('bets').innerHTML=b.length?b.map(x=>`<div class="card"><div class="row"><b>${matchup(x.game,18)}</b><span class="tag" style="${x.status==='won'||tagText(x)==='ALL HIT'?'background:var(--ok);color:#fff':x.status==='lost'?'background:var(--bad);color:#fff':''}">${tagText(x)}</span></div><div class="mu">${gameLine(x)}</div>
     ${x.legs.map(l=>legRow(x,l)).join('')}
     <div class="mu" style="margin-top:8px">$${x.stake.toFixed(2)} stake at $${(+x.odds).toFixed(2)}</div>
     <div class="lines"><button onclick="mark(${x.id},'won')">Won</button><button onclick="mark(${x.id},'lost')">Lost</button><button onclick="mark(${x.id},'pending')">Pending</button><button onclick="editBet(${x.id})">Edit</button><button onclick="del(${x.id})">Delete</button></div></div>`).join(''):'<div class="card mu">No saved bets yet. Build a slip and tap Save this bet.</div>';
@@ -705,7 +715,7 @@ function legRow(x,l){
     if(cur>=l.line){ic='🟢';tx=' · hit with '+cur}
     else{tx=' · '+cur+' of '+l.line;bar='<div class="pg"><i style="width:'+Math.min(100,Math.round(100*cur/l.line))+'%"></i></div>'}
   }
-  return `<div style="margin-top:8px;${l.res===false?'color:var(--bad)':''}">${ic} ${l.name} ${l.stat} ${l.line}+ <span class="mu">$${(+l.odds).toFixed(2)}${tx}</span>${bar}</div>`;
+  return `<div style="margin-top:8px;${l.res===false?'color:var(--bad)':''}">${ic} ${shot(l.pid,22)} ${l.name} ${l.stat} ${l.line}+ <span class="mu">$${(+l.odds).toFixed(2)}${tx}</span>${bar}</div>`;
 }
 function tagText(x){
   const lv=LIVE[x.eid];
@@ -750,7 +760,7 @@ function tabHl(){
 }
 function drawSettings(){
   let k='',u='';try{k=localStorage.getItem('oak')||'';u=localStorage.getItem('shu')||''}catch(e){}
-  $('kst').textContent=k?'Saved ✓':'Not set';$('bst').textContent=bank()?'$'+bank().toFixed(2):'Not set';$('pst').textContent=pct()+'% of balance';$('lst').textContent=learnOn()?'On':'Off';$('cft').textContent=confSizeOn()?'On':'Off';try{$('ntf').textContent=localStorage.getItem('ntfy')?'Set ✓':'Not set'}catch(e){}$('ast').textContent=alertsOn()?'On':'Off';$('nst').textContent='Notification' in window?(Notification.permission==='granted'?'Allowed':Notification.permission==='denied'?'Blocked':'Tap to allow'):'Not supported';$('sst').textContent=u?'Connected ✓':'Not connected';
+  $('kst').textContent=k?'Saved ✓':'Not set';$('bst').textContent=bank()?'$'+bank().toFixed(2):'Not set';$('pst').textContent=pct()+'% of balance';$('lst').textContent=learnOn()?'On':'Off';$('pht').textContent=photosOn()?'On':'Off';$('cft').textContent=confSizeOn()?'On':'Off';try{$('ntf').textContent=localStorage.getItem('ntfy')?'Set ✓':'Not set'}catch(e){}$('ast').textContent=alertsOn()?'On':'Off';$('nst').textContent='Notification' in window?(Notification.permission==='granted'?'Allowed':Notification.permission==='denied'?'Blocked':'Tap to allow'):'Not supported';$('sst').textContent=u?'Connected ✓':'Not connected';
 }
 let HG=null,hotN=10,hotStat='PTS',hotOnly=false;
 function streakOf(c){let k=0;const v=c.v||[];while(k<v.length&&v[k]>=c.sel)k++;return k}
@@ -770,7 +780,7 @@ async function drawHome(){
     $('hgames').innerHTML='<div class="card mu"><span class="spin"></span>Loading today\'s games…</div>';
     try{HG={day,ev:await fetchGames(day)}}catch(e){$('hgames').innerHTML='<div class="card mu">Could not load games.</div>';log('Home games failed: '+e.message);return}
   }
-  $('hgames').innerHTML=HG.ev.length?`<div class="card list">${HG.ev.map((e,i)=>{const st=e.status.type;return `<button class="li" onclick="homeGame(${i})"><span><b>${e.shortName}</b><br><span class="mu">${fmt(e.date)}${st.completed?' · Final':st.state==='in'?' · Live':''}</span></span><span class="mu">›</span></button>`}).join('')}</div>`:'<div class="card mu">No games start today in Australian time.</div>';
+  $('hgames').innerHTML=HG.ev.length?`<div class="card list">${HG.ev.map((e,i)=>{const st=e.status.type;return `<button class="li" onclick="homeGame(${i})"><span><b>${matchup(e.shortName,20)}</b><br><span class="mu">${fmt(e.date)}${st.completed?' · Final':st.state==='in'?' · Live':''}</span></span><span class="mu">›</span></button>`}).join('')}</div>`:'<div class="card mu">No games start today in Australian time.</div>';
 }
 function homeGame(i){const e=HG.ev[i];pickGame(gTeams(e),e.shortName,e.id,e.date)}
 function hotData(){try{const d=JSON.parse(localStorage.getItem('hot')||'null');return d&&d.day===auDay(new Date())?d:null}catch(e){return null}}
@@ -792,7 +802,7 @@ function drawHot(){
   h+=`<div class="mu" style="margin:0 2px 6px">Games in a row</div><div class="seg" style="max-width:none;margin-bottom:8px">${[5,7,10,15].map(n=>`<button class="${n===hotN?'on':''}" onclick="hotN=${n};drawHot()">${n}+</button>`).join('')}</div>`;
   h+=`<div class="tabs">${['PTS','AST','REB','3PM'].map(s=>`<button class="${s===hotStat?'on':''}" onclick="hotStat='${s}';drawHot()">${s}</button>`).join('')}</div>`;
   const rows=hotRows(d);
-  h+=rows.length?`<div class="card list">${rows.map(r=>`<button class="li" onclick="hotGame(${r.p.gi})"><span><b>${r.p.name}</b> <span class="tag">${r.p.team}</span><br><span class="mu">${hotStat} ${r.t}+ · avg ${r.avg.toFixed(1)} · low ${r.low} · vs ${r.p.opp}</span></span><span class="tag" style="background:var(--ok);color:#fff;white-space:nowrap">${r.k>=20?'20+':r.k} in a row</span></button>`).join('')}</div>`:`<div class="card mu">Nobody has cleared a ${hotStat} line ${hotN} games running. Try a shorter streak.</div>`;
+  h+=rows.length?`<div class="card list">${rows.map(r=>`<button class="li" onclick="hotGame(${r.p.gi})"><span><span class="pl">${shot(r.p.pid,28)}<b>${r.p.name}</b></span> <span class="tag tg">${tl(r.p.team,16)}${r.p.team}</span><br><span class="mu">${hotStat} ${r.t}+ · avg ${r.avg.toFixed(1)} · low ${r.low} · vs ${r.p.opp}</span></span><span class="tag" style="background:var(--ok);color:#fff;white-space:nowrap">${r.k>=20?'20+':r.k} in a row</span></button>`).join('')}</div>`:`<div class="card mu">Nobody has cleared a ${hotStat} line ${hotN} games running. Try a shorter streak.</div>`;
   h+='<div class="mu" style="margin:6px 4px">Streaks count games played this season (up to 20) and show the highest line each player has cleared in a row. Players ESPN lists as out are left out. Tap a player to open his game.</div>';
   $('hot').innerHTML=h;
 }
@@ -817,7 +827,7 @@ async function scanHot(){
       try{
         const lg=parse(await J(G+p.id+'/gamelog'));
         const m=lg.slice(0,20);
-        if(m.length>=5&&m.reduce((a,g)=>a+g.MIN,0)/m.length>=12)players.push({name:p.name,team:p.team,opp:p.opp,gi:p.gi,v:{PTS:m.map(g=>g.PTS),AST:m.map(g=>g.AST),REB:m.map(g=>g.REB),'3PM':m.map(g=>g['3PM'])}});
+        if(m.length>=5&&m.reduce((a,g)=>a+g.MIN,0)/m.length>=12)players.push({pid:p.id,name:p.name,team:p.team,opp:p.opp,gi:p.gi,v:{PTS:m.map(g=>g.PTS),AST:m.map(g=>g.AST),REB:m.map(g=>g.REB),'3PM':m.map(g=>g['3PM'])}});
       }catch(e){log('Scan skipped '+p.name)}
       done++;if(done%5===0)msg.innerHTML='<span class="spin"></span>Checking players… '+done+'/'+todo.length;
     },8);
@@ -1184,6 +1194,28 @@ async function sendDigest(){
     if(r.error)throw new Error(r.error);
     $('sync').textContent='Digest sent. Check your phone.';
   }catch(e){$('sync').textContent='';toast('Digest failed: '+e.message)}
+}
+const isDark=()=>{try{return matchMedia('(prefers-color-scheme: dark)').matches}catch(e){return false}};
+const photosOn=()=>{try{return localStorage.getItem('photos')!=='off'}catch(e){return true}};
+function togPhotos(){try{localStorage.setItem('photos',photosOn()?'off':'on')}catch(e){}drawSettings()}
+function tl(a,sz){
+  if(!a)return '';
+  const k=String(a).toLowerCase(),u='https://a.espncdn.com/i/teamlogos/nba/'+(isDark()?'500-dark':'500')+'/'+k+'.png';
+  return `<img class="tl" src="${u}" width="${sz||20}" height="${sz||20}" alt="" loading="lazy" onerror="logoErr(this,'${k}')">`;
+}
+function logoErr(el,k){
+  if(el.src.indexOf('500-dark')>=0){el.src='https://a.espncdn.com/i/teamlogos/nba/500/'+k+'.png';return}
+  el.style.display='none';
+}
+function shot(id,sz){
+  if(!id||!photosOn())return '';
+  const z=sz||30;
+  return `<img class="ph" src="https://a.espncdn.com/combiner/i?img=/i/headshots/nba/players/full/${id}.png&w=96&h=70&scale=crop&cquality=40&location=origin" width="${z}" height="${z}" alt="" loading="lazy" onerror="this.style.display='none'">`;
+}
+function matchup(n,sz){
+  const p=String(n||'').split(' @ ');
+  if(p.length!==2)return n||'';
+  return `<span class="mt">${tl(p[0],sz||18)}${p[0]}<span class="at">@</span>${tl(p[1],sz||18)}${p[1]}</span>`;
 }
 go(0);
 loadGames();
