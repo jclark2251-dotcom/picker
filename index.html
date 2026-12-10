@@ -166,12 +166,12 @@ main>section:not([hidden]){animation:enter .22s ease}
   <h2>Odds</h2>
   <div class="card list"><button class="li" onclick="cfg()"><span>Odds API key</span><span class="mu" id="kst">Not set</span></button></div>
   <h2>Smart features</h2>
-  <div class="card list"><button class="li" onclick="togLearn()"><span>Skip legs my history says to avoid</span><span class="mu" id="lst">On</span></button><button class="li" onclick="togAlerts()"><span>In-app alerts and sound</span><span class="mu" id="ast">On</span></button><button class="li" onclick="cfgNtfy()"><span>Lock-screen alerts (ntfy)</span><span class="mu" id="ntf">Not set</span></button><button class="li" onclick="askNotify()"><span>Phone notifications</span><span class="mu" id="nst">Off</span></button></div>
+  <div class="card list"><button class="li" onclick="togLearn()"><span>Skip legs my history says to avoid</span><span class="mu" id="lst">On</span></button><button class="li" onclick="togConf()"><span>Size stakes by confidence</span><span class="mu" id="cft">On</span></button><button class="li" onclick="togAlerts()"><span>In-app alerts and sound</span><span class="mu" id="ast">On</span></button><button class="li" onclick="cfgNtfy()"><span>Lock-screen alerts (ntfy)</span><span class="mu" id="ntf">Not set</span></button><button class="li" onclick="askNotify()"><span>Phone notifications</span><span class="mu" id="nst">Off</span></button></div>
   <div class="mu" style="margin:6px 4px">Alerts only fire while the app is open. iPhone pauses web apps in the background.</div>
   <h2>Bankroll</h2>
   <div class="card list"><button class="li" onclick="cfgBank()"><span>Starting bankroll</span><span class="mu" id="bst">Not set</span></button><button class="li" onclick="cfgPct()"><span>Stake per game</span><span class="mu" id="pst">2% of balance</span></button></div>
   <h2>Sync across devices</h2>
-  <div class="card list"><button class="li" onclick="sheetCfg()"><span>Google Sheet</span><span class="mu" id="sst">Not connected</span></button><button class="li" onclick="sync(false)"><span>Sync now</span><span class="mu">›</span></button></div>
+  <div class="card list"><button class="li" onclick="sheetCfg()"><span>Google Sheet</span><span class="mu" id="sst">Not connected</span></button><button class="li" onclick="sync(false)"><span>Sync now</span><span class="mu">›</span></button><button class="li" onclick="sendDigest()"><span>Send morning digest now</span><span class="mu">›</span></button></div>
   <h2>Your data</h2>
   <div class="card list"><button class="li" onclick="exportCsv()"><span>Export bets (CSV)</span><span class="mu">›</span></button><button class="li" onclick="backup()"><span>Copy backup</span><span class="mu">›</span></button><button class="li" onclick="restore()"><span>Restore from backup</span><span class="mu">›</span></button></div>
   <div class="mu" style="text-align:center;margin-top:18px">Leg Picker · your bets stay on this phone</div>
@@ -354,17 +354,17 @@ function build(){
   showSlip(multis,n);
 }
 function showSlip(multis,n){
-  lastSlip=multis;const sug=suggest(multis.length);
+  lastSlip=multis;const SG=multis.map(m=>stakeFor(m,multis.length));
   let h='<h2 style="margin-top:0">'+(multis[0]&&multis[0].manual?'Your slip':multis.length>1?multis.length+' multis':'Suggested slip')+'</h2>';
   if(SKIPN&&!(multis[0]&&multis[0].manual))h+=`<div class="mu" style="margin:0 2px 8px">${SKIPN} leg${SKIPN>1?'s were':' was'} skipped because your history says to avoid ${SKIPN>1?'them':'it'}. You can turn this off in Settings.</div>`;
   if(!multis.length){const pr=cands.filter(c=>c.odds>=1.2).length,lo=cands.filter(c=>c.odds>0&&c.odds<1.2).length;h+=`<div class="card mu">You have ${pr} leg${pr==1?'':'s'} priced at $1.20 or more${lo?` (${lo} under $1.20 left out)`:''}. A multi needs at least 3.</div>`}
   else{
     if(multis.length<n)h+=`<div class="card mu">Only enough priced legs for ${multis.length} multi${multis.length>1?'s':''}. Each needs 3-4 legs from different players, and no leg is used twice. Price more legs to get more.</div>`;
     multis.forEach((m,i)=>{
-      h+=`<div class="card"><div class="row"><b>${m.manual?'Your multi':multis.length>1?'Multi '+(i+1):'Slip'}</b><span class="mu">${m.legs.length} legs</span></div>`;
+      h+=`<div class="card"><div class="row"><b>${m.manual?'Your multi':multis.length>1?'Multi '+(i+1):'Slip'}</b><span class="mu">${m.legs.length} legs${confBadge(m.legs)}</span></div>`;
       m.legs.forEach(c=>h+=`<div class="row" style="margin-top:10px"><span><b>${c.name}</b><br><span class="mu">${c.stat} ${c.sel}+ · $${c.odds.toFixed(2)}</span></span><span class="tag">${marg(c).toFixed(2)}x</span></div>`);
       h+=`<div style="margin-top:12px"><div class="mu">Combined</div><div class="total">$${m.total.toFixed(2)}</div>${sgmF()<1?`<div class="mu">Est. Sportsbet price about $${(m.total*sgmF()).toFixed(2)}. Your multis pay ${Math.round(sgmF()*100)}% of the simple multiply.</div>`:''}${m.total*sgmF()<2.5?'<div class="warn">Likely under $2.50 once Sportsbet prices it. Raise a line or swap a leg.</div>':''}${m.same?'<div class="mu">Includes one player twice with different stats, so those legs are linked.</div>':''}${m.manual&&m.legs.some(c=>c.odds<1.2)?'<div class="mu">Includes a leg under $1.20.</div>':''}</div>
-      <div class="row" style="margin-top:12px"><span class="mu">Stake $</span><input id="stk${i}" class="odds" style="margin:0;width:120px" type="number" inputmode="decimal" placeholder="0" value="${sug||''}"></div>${sug?`<div class="mu" style="margin-top:4px">Suggested: ${pct()}% of your balance${multis.length>1?', split across '+multis.length+' multis':''}</div>`:''}
+      <div class="row" style="margin-top:12px"><span class="mu">Stake $</span><input id="stk${i}" class="odds" style="margin:0;width:120px" type="number" inputmode="decimal" placeholder="0" value="${(SG[i]&&SG[i].stake)||''}"></div>${SG[i]?`<div class="mu" style="margin-top:4px">Suggested $${SG[i].stake}: ${pct()}% of your balance${multis.length>1?', split across '+multis.length+' multis':''}${SG[i].mult!==1?', '+(SG[i].mult>1?'raised':'cut')+' to '+SG[i].mult.toFixed(1)+'x for '+SG[i].cf.tier.toLowerCase()+' confidence':''}</div>`:''}
       <div class="row" style="margin-top:8px"><span class="mu">Actual odds</span><input id="aod${i}" class="odds" style="margin:0;width:120px" type="number" inputmode="decimal" step="0.01" value="${m.total.toFixed(2)}" oninput="gapHint(${i})"></div><div class="mu" id="gap${i}" style="margin-top:4px"></div>
       <button class="big" id="sv${i}" style="margin-bottom:0" onclick="saveBet(${i})">Save this bet</button></div>`;
     });
@@ -414,7 +414,7 @@ function update(id,fn){const b=allBets(),x=b.find(z=>z.id===id);if(x){fn(x);x.up
 function back(){go(stage===4?prevStage:stage-1)}
 function mk(i){
   const m=lastSlip[i];
-  return{id:Date.now()+i,upd:Date.now(),game:curGame.name||'Game',eid:curGame.eid,start:curGame.start,stake:+$('stk'+i).value||0,odds:+$('aod'+i).value||m.total,status:'pending',calc:+m.total.toFixed(3),
+  return{id:Date.now()+i,upd:Date.now(),game:curGame.name||'Game',eid:curGame.eid,start:curGame.start,stake:+$('stk'+i).value||0,odds:+$('aod'+i).value||m.total,status:'pending',calc:+m.total.toFixed(3),conf:Math.round(confOf(m.legs).score),
     legs:m.legs.map(c=>({pid:c.pid,name:c.name,stat:c.stat,line:c.sel,odds:c.odds,res:null,k:streakOf(c),m:+marg(c).toFixed(2)}))};
 }
 function saveBet(i){
@@ -559,7 +559,7 @@ function viewSwitch(){
 function drawStats(){
   const legs=[];
   getBets().forEach(x=>x.legs.forEach(l=>{if(l.res===true||l.res===false)legs.push(l)}));
-  if(!legs.length){$('stats').innerHTML='<div class="card mu">Stats appear once some of your legs have results. Tap Check results after your games.</div>';return}
+  if(!legs.length){$('stats').innerHTML=balanceCard()+confCard()+'<div class="card mu">Leg stats appear once some of your legs have results. Tap Check results after your games.</div>';return}
   const agg=a=>{const n=a.length,w=a.filter(l=>l.res).length,imp=a.reduce((t,l)=>t+1/l.odds,0)/n;return{n,w,r:w/n,edge:w/n-imp}};
   const row=(label,a,flag)=>`<div class="row" style="padding:9px 0;border-top:1px solid var(--bd)"><span><b>${label}</b>${flag?` <span class="tag" style="background:var(--bad);color:#fff">${flag}</span>`:''}<br><span class="mu">${a.n} legs · ${a.w} hit</span></span><span style="text-align:right"><b>${Math.round(a.r*100)}%</b><br><span class="mu" style="color:var(--${a.edge>=0?'ok':'bad'})">${a.edge>=0?'+':''}${Math.round(a.edge*100)} vs odds</span></span></div>`;
   const grp=(kf,lf,arr=legs)=>{const m={};arr.forEach(l=>{const k=kf(l);(m[k]||(m[k]=[])).push(l)});return Object.values(m).map(v=>({l:lf(v[0]),a:agg(v)}))};
@@ -572,7 +572,7 @@ function drawStats(){
   const extra=kl.length?card('By streak length',byIdx(ki,KL).map(g=>row(g.l,g.a)).join(''))+card('By margin',byIdx(mi,ML).map(g=>row(g.l,g.a)).join(''))+'<div class="mu" style="margin:0 4px 8px">Based on '+kl.length+' settled legs saved with streak and margin data.</div>':card('Streak and margin','<div class="mu" style="margin-top:8px">This fills in once bets saved after this update are settled. It will show whether longer streaks and bigger margins really win more for you.</div>');
   const players=grp(l=>l.pid+'|'+l.stat,l=>l.name+' · '+l.stat).filter(g=>g.a.n>=2).sort((a,b)=>b.a.n-a.a.n).slice(0,30);
   $('stats').innerHTML=
-    balanceCard()+card('All legs',row('Every settled leg',agg(legs)))+card('What your results suggest',sugHtml())+priceCard()+
+    balanceCard()+card('All legs',row('Every settled leg',agg(legs)))+card('What your results suggest',sugHtml())+priceCard()+confCard()+
     card('By stat',grp(l=>l.stat,l=>l.stat).sort((a,b)=>b.a.n-a.a.n).map(g=>row(g.l,g.a)).join(''))+
     card('By leg odds',grp(band,band).sort((a,b)=>a.l.localeCompare(b.l)).map(g=>row(g.l,g.a)).join(''))+extra+
     card('Players you have bet on twice or more',players.length?players.map(g=>row(g.l,g.a,g.a.n>=4&&g.a.edge<-0.1?'Avoid?':'')).join(''):'<div class="mu" style="margin-top:8px">Nothing yet. Players show here after 2 settled legs.</div>')+
@@ -635,7 +635,7 @@ function tabHl(){
 }
 function drawSettings(){
   let k='',u='';try{k=localStorage.getItem('oak')||'';u=localStorage.getItem('shu')||''}catch(e){}
-  $('kst').textContent=k?'Saved ✓':'Not set';$('bst').textContent=bank()?'$'+bank().toFixed(2):'Not set';$('pst').textContent=pct()+'% of balance';$('lst').textContent=learnOn()?'On':'Off';try{$('ntf').textContent=localStorage.getItem('ntfy')?'Set ✓':'Not set'}catch(e){}$('ast').textContent=alertsOn()?'On':'Off';$('nst').textContent='Notification' in window?(Notification.permission==='granted'?'Allowed':Notification.permission==='denied'?'Blocked':'Tap to allow'):'Not supported';$('sst').textContent=u?'Connected ✓':'Not connected';
+  $('kst').textContent=k?'Saved ✓':'Not set';$('bst').textContent=bank()?'$'+bank().toFixed(2):'Not set';$('pst').textContent=pct()+'% of balance';$('lst').textContent=learnOn()?'On':'Off';$('cft').textContent=confSizeOn()?'On':'Off';try{$('ntf').textContent=localStorage.getItem('ntfy')?'Set ✓':'Not set'}catch(e){}$('ast').textContent=alertsOn()?'On':'Off';$('nst').textContent='Notification' in window?(Notification.permission==='granted'?'Allowed':Notification.permission==='denied'?'Blocked':'Tap to allow'):'Not supported';$('sst').textContent=u?'Connected ✓':'Not connected';
 }
 let HG=null,hotN=10,hotStat='PTS',hotOnly=false;
 function streakOf(c){let k=0;const v=c.v||[];while(k<v.length&&v[k]>=c.sel)k++;return k}
@@ -1013,6 +1013,58 @@ async function cfgNtfy(){
     await fetch('https://ntfy.sh/'+encodeURIComponent(t),{method:'POST',body:'Test alert from Leg Picker. If you can see this on your lock screen, alerts are working.',headers:{Title:'Leg Picker test'}});
     $('sync').textContent='Test alert sent. Check your phone.';
   }catch(e){toast('Could not send the test: '+e.message)}
+}
+const confSizeOn=()=>{try{return localStorage.getItem('confsize')!=='off'}catch(e){return true}};
+function togConf(){try{localStorage.setItem('confsize',confSizeOn()?'off':'on')}catch(e){}drawSettings()}
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+function oppDefR(c){
+  if(!CTX||!CTX.def)return null;
+  const opp=(teams.find(t=>t.abbr!==c.team)||{}).abbr,d=opp&&CTX.def[opp]&&CTX.def[opp][c.stat];
+  return d?d.r:null;
+}
+function legScore(c){
+  let sc=55*clamp((marg(c)-1)/.6,0,1)+30*clamp((streakOf(c)-5)/10,0,1);
+  if(c.small)sc-=10;
+  sc-=Math.min(30,15*flags(c).length);
+  if(c.inj&&!/out/i.test(c.inj))sc-=10;
+  const r=oppDefR(c);if(r!=null)sc+=r>=1.05?5:r<=.95?-5:0;
+  if(CTX){if(CTX.b2b[c.team])sc-=5;if(CTX.spread!=null&&CTX.spread>=10)sc-=5}
+  return clamp(sc,0,100);
+}
+function confOf(legs){
+  const sc=legs.map(legScore),mean=sc.reduce((a,b)=>a+b,0)/sc.length,score=.6*mean+.4*Math.min(...sc);
+  return{score,tier:score>=60?'High':score>=35?'Medium':'Low'};
+}
+function confBadge(legs){
+  const cf=confOf(legs);
+  return ` · <b style="color:var(--${cf.tier==='High'?'ok':cf.tier==='Low'?'bad':'tx'})">${cf.tier} confidence</b>`;
+}
+function stakeFor(m,k){
+  if(!bank())return null;
+  const bal=money().bal,cf=confOf(m.legs),base=bal*pct()/100/(k||1);
+  const mult=confSizeOn()?clamp(.5+(cf.score-20)/60,.5,1.5):1,cap=bal*pct()*1.5/100;
+  return{stake:Math.max(1,Math.round(Math.min(base*mult,cap))),mult,cf};
+}
+function confCard(){
+  const b=settledSorted().filter(x=>x.conf!=null);
+  if(b.length<3)return '';
+  const T=[['High',x=>x.conf>=60],['Medium',x=>x.conf>=35&&x.conf<60],['Low',x=>x.conf<35]];
+  const rows=T.map(([n,f])=>{
+    const a=b.filter(f);if(!a.length)return '';
+    const w=a.filter(x=>x.status==='won').length,st=a.reduce((t,x)=>t+x.stake,0),pl=a.reduce((t,x)=>t+plOf(x),0);
+    return `<div class="row" style="padding:9px 0;border-top:1px solid var(--bd)"><span><b>${n} confidence</b><br><span class="mu">${a.length} bets · ${w} won</span></span><span style="text-align:right"><b>${Math.round(100*w/a.length)}%</b><br><span class="mu">${st?'ROI '+(pl/st*100).toFixed(0)+'%':''}</span></span></div>`;
+  }).join('');
+  return `<div class="card"><div class="mu" style="text-transform:uppercase;letter-spacing:.06em;font-size:12px">By confidence</div>${rows}<div class="mu" style="margin-top:6px">Checks whether the page's confidence rating predicts your results.</div></div>`;
+}
+async function sendDigest(){
+  const {u,t}=SH();
+  if(!u){$('sync').textContent='Connect your Google Sheet first (Settings, Google Sheet).';return}
+  $('sync').innerHTML='<span class="spin"></span>Building your digest. This can take about a minute.';
+  try{
+    const r=await (await fetch(u+'?token='+encodeURIComponent(t)+'&action=digest')).json();
+    if(r.error)throw new Error(r.error);
+    $('sync').textContent='Digest sent. Check your phone.';
+  }catch(e){$('sync').textContent='';toast('Digest failed: '+e.message)}
 }
 go(0);
 loadGames();
